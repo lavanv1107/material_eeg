@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en" data-mode="online">
+<head>
+<meta charset="utf-8">
+<title>Session 1</title>
+<style>
+  @font-face { font-family: "Atkinson"; src: url("fonts/atkinson-400.woff2") format("woff2"); font-weight: 400; }
+  @font-face { font-family: "Atkinson"; src: url("fonts/atkinson-700.woff2") format("woff2"); font-weight: 700; }
+
+  /* achromatic on purpose: the crops are judged on colour, so nothing on screen is tinted */
+  :root {
+    --surround: #6e6e6e;   /* screen background */
+    --arena: #a8a8a8;      /* the circle */
+    --white: #ffffff;
+    --black: #000000;
+    --soft: rgba(255, 255, 255, 0.7);
+    --faint: rgba(255, 255, 255, 0.35);
+  }
+
+  * { box-sizing: border-box; margin: 0; }
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    background: var(--surround);
+    color: var(--white);
+    font-family: "Atkinson", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  .screen { position: fixed; inset: 0; display: none; }
+  .screen.on { display: flex; align-items: center; justify-content: center; }
+
+  /* text screens: one left-aligned column, centred on the screen as a whole */
+  .page {
+    width: min(36em, 80vw);
+    font-size: 2.6vh;
+    line-height: 1.5;
+  }
+  .page h1 {
+    font-size: 6vh;
+    line-height: 1.1;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin-bottom: 0.8em;
+  }
+  .page p + p { margin-top: 0.9em; }
+  .page .part { color: var(--soft); font-size: 2.6vh; margin-bottom: 0.4em; }
+  .page .part:empty { display: none; }
+  #text-continue { margin-top: 2em; font-size: 2.4vh; }
+  #text-continue[hidden] { display: none; }
+  .test-badge { position: fixed; top: 2vh; right: 2vh; font-size: 1.8vh; color: var(--soft); z-index: 200000; }
+
+  /* setup (experimenter) */
+  form.page label { display: block; margin-top: 1.2em; color: var(--soft); font-size: 2.2vh; }
+  form.page input, form.page select {
+    display: block;
+    width: 100%;
+    margin-top: 0.3em;
+    font: inherit;
+    color: var(--black);
+    background: var(--white);
+    border: 0;
+    border-radius: 6px;
+    padding: 0.4em 0.6em;
+  }
+  form.page .error { min-height: 1.5em; margin-top: 0.8em; color: var(--white); font-weight: 700; }
+  form.page button { margin-top: 0.6em; }
+
+  /* trial */
+  #trial { cursor: default; }
+  #ring { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #ring .disc { fill: var(--arena); }
+  /* items move by transform on their own compositor layer, not by left/top, and the
+     held item has no filter: moving a filtered element by left/top left a trail of
+     stale squares on some monitors (GPU / display-scaling repaint bug in WebView2) */
+  .item {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform: translate3d(var(--x, 0px), var(--y, 0px), 0) scale(var(--s, 1));
+    will-change: transform;
+    touch-action: none;
+    cursor: grab;
+    -webkit-user-drag: none;
+  }
+  .item.held { --s: 1.08; cursor: grabbing; }
+  #trial.round .item.held { box-shadow: 0 0.6vh 1.2vh rgba(0, 0, 0, 0.45); }
+  /* crops are shown as discs; silhouettes stay uncut (their corners can hold shape) */
+  #trial.round .item, #trial.round #zoom { border-radius: 50%; }
+  #zoom {
+    position: absolute;
+    display: none;
+    z-index: 100000;
+    pointer-events: none;
+    filter: drop-shadow(0 1vh 1.5vh rgba(0, 0, 0, 0.5));
+  }
+  #zoom.on { display: block; }
+  .status {
+    position: absolute;
+    left: 4vh;
+    bottom: 4vh;
+    font-size: 2.2vh;
+    line-height: 1.4;
+  }
+  .status .count { color: var(--soft); }
+  button {
+    font: inherit;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 0.5em 2em;
+    border: 2px solid var(--white);
+    background: var(--white);
+    color: var(--black);
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #e5e5e5; border-color: #e5e5e5; }
+  button:disabled { background: transparent; color: var(--faint); border-color: var(--faint); cursor: default; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 4px solid var(--white); outline-offset: 4px; }
+  #done { position: absolute; right: 4vh; bottom: 4vh; font-size: 2.4vh; }
+  #done:disabled { visibility: hidden; } /* shown only once every item is inside */
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<section id="setup" class="screen on">
+<form id="setup-form" class="page" autocomplete="off">
+  <h1>Session 1</h1>
+  <label>Participant Number<input id="participant" inputmode="numeric" autofocus></label>
+  <label>Task Order
+    <select id="order">
+      <option value="auto">By Participant Number (Odd: Silhouettes First)</option>
+      <option value="silhouettes">Silhouettes First</option>
+      <option value="crops">Crops First</option>
+    </select>
+  </label>
+  <p class="error" id="setup-error"></p>
+  <button type="submit">Start</button>
+</form>
+</section>
+
+<section id="text" class="screen">
+  <div class="page">
+    <p class="part" id="text-part"></p><h1 id="text-title"></h1><div id="text-body"></div>
+    <button id="text-continue" type="button">Continue</button>
+  </div>
+</section>
+
+<section id="trial" class="screen">
+  <svg id="ring"><circle class="disc"/></svg>
+  <div id="items"></div>
+  <img id="zoom" alt="" draggable="false">
+  <p class="status"><span id="round"></span><br><span class="count" id="count"></span></p>
+  <button id="done" disabled>Continue</button>
+</section>
+
+<script src="config.js"></script>
+<script src="online.js"></script>
+<script>
+// geometry in psychopy "height" units (screen height = 1, origin at centre, y up),
+// as in the original psychopy version, so saved positions are comparable across data
+const ARENA = 0.44;     // circle radius
+const ITEM = 0.075;     // item size
+const ITEM_GAP = 0.085; // spacing of the start grid
+const ZOOM = 3;         // enlargement while the right button (or Shift) is held
+const ONLINE = document.documentElement.dataset.mode === "online";
+
+const TEXT = {
+  welcome: {
+    title: "Welcome, and Thank You for Taking Part",
+    body: [
+      "You will arrange pictures on the screen by how similar they look. Drag a picture with the mouse to move it. To see a picture larger, hold the right mouse button on it, or point at it and hold the Shift key.",
+      "The session has two parts. Each part starts with one short practice round with made-up pictures.",
+    ],
+  },
+  silhouettes: {
+    title: "Outlines of Objects",
+    body: [
+      "In this part you will see the outlines of objects, shown as dark shapes.",
+      "Drag the shapes into the circle. Put shapes that look similar close together and shapes that look different far apart. Only the distances matter, not left/right or up/down. Use the whole circle.",
+      "The first round shows all shapes. Later rounds show a few of them again: arrange those relative to each other.",
+      "To see a shape larger, hold the right mouse button on it, or point at it and hold Shift.",
+      "When every shape is inside the circle, a Continue button appears: click it to go on.",
+    ],
+  },
+  crops: {
+    title: "Patches of Surfaces",
+    body: [
+      "In this part you will see small round patches of surfaces.",
+      "Drag the patches into the circle. Put patches whose surfaces look similar close together and patches that look different far apart. Only the distances matter, not left/right or up/down. Use the whole circle.",
+      "The first round shows all patches. Later rounds show a few of them again: arrange those relative to each other.",
+      "To see a patch larger, hold the right mouse button on it, or point at it and hold Shift.",
+      "When every patch is inside the circle, a Continue button appears: click it to go on.",
+    ],
+  },
+  practice_done_silhouettes: {
+    title: "Practice Done",
+    body: ["Now the real rounds begin, with the outlines of objects. The first round shows all of them."],
+  },
+  practice_done_crops: {
+    title: "Practice Done",
+    body: ["Now the real rounds begin, with the surface patches. The first round shows all of them."],
+  },
+  break: {
+    title: "Well Done, That Part Is Finished",
+    body: ["Take a short break. Click Continue when you are ready to go on."],
+  },
+  end: {
+    title: "That Is the End of Today's Session",
+    body: ["Thank you! Please let the experimenter know you are done."],
+  },
+  // online only
+  end_online: {
+    title: "All Done, Thank You!",
+    body: ["Your answers have been saved. You can close this tab now."],
+  },
+  welcome_back: {
+    title: "Welcome Back",
+    body: ["You can go on from where you stopped. The round you were on when you left starts again."],
+  },
+  missing_id: {
+    title: "This Link Is Incomplete",
+    body: ["The link is missing your participant number. Please open the exact link you were sent, or contact the researcher."],
+  },
+  device: {
+    title: "Please Use a Computer",
+    body: ["This study needs a laptop or desktop computer with a mouse or trackpad, and a browser window at least 1000 by 600 pixels. Please open your link there."],
+  },
+  already_done: {
+    title: "You Have Already Finished",
+    body: ["Thank you, your answers were saved. There is nothing more to do."],
+  },
+  unsent: {
+    title: "Still Saving",
+    body: ["Some of your answers have not reached the server yet, probably because the internet connection dropped. Please check your connection and click Try Again. Do not close this tab."],
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+let api = null;
+
+function show(id) {
+  document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("on", s.id === id));
+}
+
+function textScreen(key, part = "", action = "Continue") {
+  const t = TEXT[key];
+  $("text-part").textContent = part;
+  $("text-title").textContent = t.title;
+  $("text-body").replaceChildren(...t.body.map((s) => Object.assign(document.createElement("p"), { textContent: s })));
+  const button = $("text-continue");
+  button.textContent = action || "";
+  button.hidden = !action; // no button: a screen that ends the session
+  show("text");
+  return new Promise((resolve) => {
+    button.onclick = () => {
+      button.onclick = null;
+      button.blur(); // so a key press cannot click it on the next screen
+      resolve();
+    };
+  });
+}
+
+// start positions outside the circle: half the items on each side (the extra one on a
+// random side), in columns next to the circle with up to ROWS items each, every column
+// spread evenly over the full height
+const ROWS = 10;
+function startSlots(n) {
+  const half = innerWidth / innerHeight / 2;
+  // at least one column; on narrow screens (4:3, 5:4) items in a column may overlap
+  const maxCols = Math.max(1, Math.floor((half - ITEM / 2 - (ARENA + ITEM)) / ITEM_GAP) + 1);
+  const signs = Math.random() < 0.5 ? [-1, 1] : [1, -1];
+  const slots = [];
+  [Math.ceil(n / 2), Math.floor(n / 2)].forEach((k, s) => {
+    const cols = Math.min(Math.ceil(k / ROWS), maxCols);
+    const perCol = Math.ceil(k / Math.max(cols, 1));
+    for (let i = 0; i < k; i++) {
+      const c = Math.floor(i / perCol), r = i % perCol;
+      const m = Math.min(perCol, k - c * perCol);
+      slots.push([signs[s] * (ARENA + ITEM + c * ITEM_GAP), 0.42 - ((r + 0.5) * 0.84) / m]);
+    }
+  });
+  return slots;
+}
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function arrangeTrial(sources, label, round) {
+  $("trial").classList.toggle("round", round);
+  // everything is kept in height units around the screen centre and redrawn whenever
+  // the window changes size (another monitor, fullscreen on/off), so the circle and
+  // items always stay centred together
+  let H, W, half;
+  const toPx = ([x, y]) => [W / 2 + x * H, H / 2 - y * H];
+  const n = sources.length;
+  const disc = $("ring").querySelector(".disc");
+
+  // items
+  const pos = shuffle(startSlots(n)).map((p) => p.slice());
+  const box = $("items");
+  const imgs = sources.map((src, k) => {
+    const img = new Image();
+    img.src = src;
+    img.className = "item";
+    img.draggable = false;
+    box.appendChild(img);
+    return img;
+  });
+  let top = 1;
+  const place = (k) => {
+    const [px, py] = toPx(pos[k]);
+    imgs[k].style.setProperty("--x", `${px - (ITEM * H) / 2}px`);
+    imgs[k].style.setProperty("--y", `${py - (ITEM * H) / 2}px`);
+  };
+  const inside = () => pos.filter(([x, y]) => Math.hypot(x, y) <= ARENA).length;
+  const done = $("done");
+  const update = () => {
+    const m = inside();
+    $("count").textContent = `${m} of ${n}`;
+    done.disabled = m < n;
+  };
+  const clamp = ([x, y]) => {
+    const lim = [half - ITEM / 2, 0.5 - ITEM / 2];
+    return [Math.max(-lim[0], Math.min(lim[0], x)), Math.max(-lim[1], Math.min(lim[1], y))];
+  };
+  const layout = () => {
+    H = innerHeight;
+    W = innerWidth;
+    half = W / H / 2;
+    disc.setAttribute("cx", W / 2);
+    disc.setAttribute("cy", H / 2);
+    disc.setAttribute("r", ARENA * H);
+    imgs.forEach((img, k) => {
+      img.style.width = img.style.height = `${ITEM * H}px`;
+      pos[k] = clamp(pos[k]);
+      place(k);
+    });
+  };
+  layout();
+  $("round").textContent = label;
+  update();
+  show("trial");
+
+  // left button drags, right button held zooms. A second button pressed while one is
+  // held gets no pointerdown, so drag and zoom never overlap; each ends when its own
+  // button is no longer down (checked on every pointer event, so chords end cleanly)
+  const zoom = $("zoom");
+  const zooms = new Array(n).fill(0), zoomSeconds = new Array(n).fill(0);
+  let drag = null, held = null; // held: {k, t0}
+
+  const startZoom = (k) => {
+    const size = ZOOM * ITEM * H;
+    const [px, py] = toPx(pos[k]);
+    zoom.src = sources[k];
+    zoom.style.width = zoom.style.height = `${size}px`;
+    zoom.style.left = `${Math.max(0, Math.min(W - size, px - size / 2))}px`;
+    zoom.style.top = `${Math.max(0, Math.min(H - size, py - size / 2))}px`;
+    zoom.classList.add("on");
+    zooms[k] += 1;
+    held = { k, t0: performance.now() };
+  };
+  const endZoom = () => {
+    zoomSeconds[held.k] += (performance.now() - held.t0) / 1000;
+    zoom.classList.remove("on");
+    held = null;
+  };
+  const endDrag = () => {
+    imgs[drag.k].classList.remove("held");
+    drag = null;
+  };
+
+  imgs.forEach((img, k) => {
+    img.addEventListener("pointerdown", (e) => {
+      if (drag || held) return;
+      img.setPointerCapture(e.pointerId);
+      if (e.button === 2) {
+        startZoom(k);
+      } else if (e.button === 0) {
+        img.classList.add("held");
+        img.style.zIndex = ++top;
+        drag = { k, off: [pos[k][0] - (e.clientX - W / 2) / H, pos[k][1] + (e.clientY - H / 2) / H] };
+      }
+    });
+  });
+
+  // Shift held while pointing at an item zooms it too (right-click-and-hold is
+  // awkward on a trackpad)
+  let hovered = null;
+  imgs.forEach((img, k) => {
+    img.addEventListener("pointerenter", () => { hovered = k; });
+    img.addEventListener("pointerleave", () => { if (hovered === k) hovered = null; });
+  });
+  const onKey = (e) => {
+    if (e.key !== "Shift") return;
+    if (e.type === "keydown" && !e.repeat && hovered !== null && !drag && !held) {
+      startZoom(hovered);
+      held.shift = true;
+    } else if (e.type === "keyup" && held && held.shift) {
+      endZoom();
+    }
+  };
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("keyup", onKey);
+
+  const onPointer = (e) => {
+    if (held && !held.shift && !(e.buttons & 2)) endZoom();
+    if (drag && !(e.buttons & 1)) endDrag();
+    if (drag && e.type === "pointermove") {
+      const x = (e.clientX - W / 2) / H + drag.off[0];
+      const y = -(e.clientY - H / 2) / H + drag.off[1];
+      pos[drag.k] = clamp([x, y]);
+      place(drag.k);
+      update();
+    }
+  };
+  const onBlur = () => {
+    if (held) endZoom();
+    if (drag) endDrag();
+  };
+  for (const type of ["pointermove", "pointerup", "pointercancel"]) document.addEventListener(type, onPointer);
+  const onResize = () => {
+    if (held) endZoom();
+    layout();
+    update();
+  };
+  window.addEventListener("blur", onBlur);
+  window.addEventListener("resize", onResize);
+
+  const t0 = performance.now();
+  return new Promise((resolve) => {
+    done.onclick = () => {
+      if (inside() < n || drag || held) return;
+      done.onclick = null;
+      done.blur();
+      for (const type of ["pointermove", "pointerup", "pointercancel"]) document.removeEventListener(type, onPointer);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keyup", onKey);
+      box.replaceChildren();
+      resolve({
+        positions: pos.map(([x, y]) => [x / ARENA, y / ARENA]),
+        seconds: (performance.now() - t0) / 1000,
+        zooms,
+        zoomSeconds,
+      });
+    };
+  });
+}
+
+async function runBlock(task) {
+  const { images } = await api.start_block(task);
+  for (;;) {
+    const t = await api.next_trial();
+    if (!t) return;
+    const label = task.startsWith("practice") ? "Practice round" : `Round ${t.trial} of ${t.total}`;
+    const res = await arrangeTrial(t.items.map((i) => images[i]), label, task.endsWith("crops"));
+    await api.save_trial(res.positions, res.seconds, res.zooms, res.zoomSeconds);
+  }
+}
+
+// each part: its instructions, one practice round with made-up pictures (4 items),
+// a short "practice done" screen, then the real rounds
+// online, progress says which blocks are done, so a returning participant skips them;
+// the desktop app always starts from the beginning
+async function run(tasks, practice, progress = {}, resumed = false) {
+  await textScreen(resumed ? "welcome_back" : "welcome");
+  if (ONLINE) document.documentElement.requestFullscreen?.().catch(() => {});
+  for (const [k, task] of tasks.entries()) {
+    if (progress[task] === "done") continue;
+    if (k && progress[task] !== "started") await textScreen("break");
+    await textScreen(task, tasks.length > 1 ? `Part ${k + 1} of ${tasks.length}` : "");
+    if (practice && progress[`practice_${task}`] !== "done") {
+      await runBlock(`practice_${task}`);
+      await textScreen(`practice_done_${task}`);
+    }
+    await runBlock(task);
+  }
+  if (!ONLINE) {
+    await api.finish();
+    await textScreen("end", "", "Close");
+    api.quit();
+    return;
+  }
+  while ((await api.finish()).unsent > 0) await textScreen("unsent", "", "Try Again");
+  leaving = false;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  textScreen("end_online", "", null);
+}
+
+$("setup-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!api) return;
+  const res = await api.setup($("participant").value, $("order").value);
+  if (res.error) {
+    $("setup-error").textContent = res.error;
+    return;
+  }
+  document.activeElement.blur();
+  run(res.tasks, res.practice).catch((err) => {
+    $("setup-error").textContent = String(err);
+    show("setup");
+  });
+});
+
+// right-click is the zoom, never the browser menu
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+if (!ONLINE) {
+  window.addEventListener("pywebviewready", () => { api = window.pywebview.api; });
+}
+
+// online: participant number from the link (?id=17), no setup screen
+let leaving = false; // ask before closing the tab mid-session
+window.addEventListener("beforeunload", (e) => {
+  if (leaving) e.preventDefault();
+});
+async function startOnline() {
+  const id = new URLSearchParams(location.search).get("id");
+  const fine = matchMedia("(any-pointer: fine)").matches;
+  if (!id || !/^\d+$/.test(id)) return textScreen("missing_id", "", null);
+  if (!fine || innerWidth < 1000 || innerHeight < 600) return textScreen("device", "", null);
+  api = new OnlineSession();
+  const res = await api.setup(id);
+  if (res.test) document.body.insertAdjacentHTML("beforeend", '<p class="test-badge">Test mode: nothing is sent</p>');
+  if (res.finished) return textScreen("already_done", "", null);
+  leaving = true;
+  await run(res.tasks, res.practice, res.progress, res.resumed);
+}
+if (ONLINE) {
+  show("text");
+  startOnline().catch((err) => {
+    console.error(err);
+    TEXT.error = { title: "Something Went Wrong", body: [`Please contact the researcher and mention this message: ${err.message || err}`] };
+    textScreen("error", "", null);
+  });
+}
+</script>
+</body>
+</html>
