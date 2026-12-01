@@ -14,7 +14,7 @@ const FOLDERS = {
   silhouettes: "silhouettes",
   crops: "crops",
   objects: "cutouts", // session 2: the whole objects, cut out
-  ratings: "cutouts",
+  ratings: "photos", // session 2 ratings: the original photos
 };
 const COLUMNS = [
   "participant", "order", "task", "trial", "sweep", "image", "x", "y",
