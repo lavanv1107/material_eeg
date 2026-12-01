@@ -129,11 +129,11 @@
   .scale h2 { font-size: 2.8vh; font-weight: 700; margin-bottom: 0.6vh; display: flex; align-items: center; gap: 1vh; }
   /* (i) next to a scale's title: hover or focus shows what the property means */
   .info {
-    position: relative; display: inline-flex; align-items: center; justify-content: center;
-    width: 2.4vh; height: 2.4vh; border-radius: 50%; border: 0.2vh solid var(--soft);
-    color: var(--soft); font-size: 1.6vh; font-weight: 700; font-style: italic; cursor: help;
+    position: relative; display: inline-flex; width: 2.6vh; height: 2.6vh;
+    color: var(--soft); cursor: help; border-radius: 50%;
   }
-  .info:hover, .info:focus-visible { color: var(--white); border-color: var(--white); outline: none; }
+  .info svg { width: 100%; height: 100%; }
+  .info:hover, .info:focus-visible { color: var(--white); outline: none; }
   .info .tip {
     display: none; position: absolute; left: calc(100% + 1.2vh); top: 50%; transform: translateY(-50%); z-index: 10;
     width: 40vh; padding: 1.2vh 1.6vh; border-radius: 1vh;
@@ -840,6 +840,8 @@ function drawPreview(preview) {
 }
 
 // ---- ratings (session 2): one object at a time, five 5-point scales starting in the middle ----
+// the (i) icon: a circle with a dot and a stem, drawn in the text colour
+const INFO_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="7.5" r="1.4" fill="currentColor"/><path d="M12 11v6.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
 function rateTrial(src, label) {
   $("rate-count").textContent = label;
   $("rate-image").src = src;
@@ -859,7 +861,7 @@ function rateTrial(src, label) {
     ends.append(Object.assign(document.createElement("span"), { textContent: s.low }), Object.assign(document.createElement("span"), { textContent: s.high }));
     const box = document.createElement("div");
     box.className = "scale";
-    const info = Object.assign(document.createElement("span"), { className: "info", tabIndex: 0, textContent: "i" });
+    const info = Object.assign(document.createElement("span"), { className: "info", tabIndex: 0, innerHTML: INFO_ICON });
     info.setAttribute("aria-label", `What ${s.title.toLowerCase()} means`);
     info.append(Object.assign(document.createElement("span"), { className: "tip", textContent: s.info, role: "tooltip" }));
     const title = Object.assign(document.createElement("h2"), { textContent: s.title });
