@@ -1,10 +1,11 @@
-// online version of the session (GitHub Pages + Google Drive or DataPipe): does in the browser what
-// session_1.py does in the desktop app, with the same methods, so index.html runs
-// either way. Each round's rows are sent as their own csv file (same columns as the
-// desktop csv): to drive/upload.gs, which files them per subject in Google Drive and
-// keeps a combined csv, or to DataPipe (merge_online.py then joins them). Progress is kept in the
-// browser (localStorage), so a participant who closes the tab can open their link again
-// and go on from the round they were on.
+// online version of a session (GitHub Pages + Google Drive or DataPipe): does in the
+// browser what session_1.py does in the desktop app, with the same methods, so
+// index.html runs either way; which session comes from sessions.js. Each round's rows
+// are sent as their own csv file (arranging rounds: same columns as the desktop csv;
+// ratings: one row per object): to drive/upload.gs, which files them per subject in
+// Google Drive and keeps a combined csv, or to DataPipe (merge_online.py then joins
+// them). Progress is kept in the browser (localStorage), so a participant who closes
+// the tab can open their link again and go on from the round they were on.
 
 const DATAPIPE = "https://pipe.jspsych.org/api/data/";
 const FOLDERS = {
@@ -12,6 +13,8 @@ const FOLDERS = {
   tutorial_crops: "practice_textures",
   silhouettes: "silhouettes",
   crops: "crops",
+  objects: "cutouts", // session 2: the whole objects, cut out
+  ratings: "cutouts",
 };
 const COLUMNS = [
   "participant", "order", "task", "trial", "sweep", "image", "x", "y",
@@ -78,7 +81,12 @@ class OnlineSession {
   }
 
   get key() {
-    return `session1-${this.state.participant}`;
+    return `${SESSION.key}-${this.state.participant}`;
+  }
+
+  file(part) {
+    const s = this.state;
+    return `sub-${pad(s.participant)}_session${SESSION.number}_${s.stamp}_${s.code}_${part}.csv`;
   }
 
   async load(path) {
@@ -91,17 +99,17 @@ class OnlineSession {
     store.set(this.key, this.state);
   }
 
-  // participant from the link (?id=17); odd numbers do the silhouettes first
+  // participant from the link (?id=17); the parts and their order come from sessions.js
   async setup(participant) {
     participant = String(participant ?? "").trim();
     if (!/^\d+$/.test(participant)) return { error: "missing id" };
+    if (SESSION.requires && !store.get(`${SESSION.requires}-${participant}`)?.finished) return { locked: true };
     [this.manifest, this.design] = await Promise.all([this.load("stimuli/manifest.json"), this.load("design.json")]);
-    const saved = store.get(`session1-${participant}`);
+    const saved = store.get(`${SESSION.key}-${participant}`);
     if (saved && saved.version === 1) {
       this.state = saved;
     } else {
-      const first = Number(participant) % 2 ? "silhouettes" : "crops";
-      const tasks = [first, first === "silhouettes" ? "crops" : "silhouettes"];
+      const tasks = SESSION.parts(participant);
       this.state = {
         version: 1,
         participant,
@@ -134,6 +142,8 @@ class OnlineSession {
   }
 
   schedule(task, n) {
+    // ratings: every object once, alone, in a random order
+    if (task === "ratings") return shuffled([...Array(n).keys()]).map((i) => [0, [i]]);
     const index = Object.fromEntries(this.manifest[FOLDERS[task]].map((name, i) => [name, i]));
     const rounds = [[0, [...Array(n).keys()]]];
     for (const sweep of shuffled(Object.keys(this.design))) {
@@ -172,7 +182,7 @@ class OnlineSession {
 
   async next_trial() {
     const b = this.state.blocks[this.block.task];
-    if (b.trial >= b.rounds.length || this.elapsed() >= 60 * window.CONFIG.taskMinutes) {
+    if (b.trial >= b.rounds.length) {
       if (!b.done) {
         b.done = true;
         this.save();
@@ -195,15 +205,32 @@ class OnlineSession {
       positions[k][0].toFixed(4), positions[k][1].toFixed(4), zooms[k], zoomSeconds[k].toFixed(2),
       items.length, seconds.toFixed(2), time,
     ]));
-    const s = this.state;
-    const filename = `sub-${pad(s.participant)}_session1_${s.stamp}_${s.code}_${task}_trial-${pad(trial, 3)}.csv`;
+    this.queue(`${task}_trial-${pad(trial, 3)}`, COLUMNS, rows);
+    return true;
+  }
+
+  // one object's ratings: values 1..5 in SCALES order; changed = how many scales were
+  // moved away from the middle start at some point (0 means the object was skipped)
+  async save_ratings(values, changed, seconds) {
+    const b = this.state.blocks[this.block.task];
+    const [i] = this.current.items;
+    const trial = b.trial + 1;
+    const columns = ["participant", "order", "task", "trial", "image", ...SCALES.map((s) => s.name), "n_changed", "seconds", "time"];
+    const row = csvLine([this.state.participant, this.state.order, "ratings", trial, this.block.names[i], ...values, changed, seconds.toFixed(2), isoNow()]);
+    this.queue(`ratings_trial-${pad(trial, 3)}`, columns, [row]);
+    return true;
+  }
+
+  // the round is done: remember it and send its file in the background (the next round
+  // does not wait for it)
+  queue(part, columns, rows) {
+    const b = this.state.blocks[this.block.task];
     b.used = this.elapsed();
     this.block.segmentStart = performance.now();
     b.trial += 1;
-    s.unsent.push({ filename, data: [COLUMNS.join(","), ...rows].join("\n") + "\n" });
+    this.state.unsent.push({ filename: this.file(part), data: [columns.join(","), ...rows].join("\n") + "\n" });
     this.save();
-    this.flush(); // in the background; the next round does not wait for it
-    return true;
+    this.flush();
   }
 
   sendInfo() {
@@ -215,7 +242,7 @@ class OnlineSession {
       user_agent: navigator.userAgent,
     };
     s.unsent.push({
-      filename: `sub-${pad(s.participant)}_session1_${s.stamp}_${s.code}_info-${pad(s.loads)}.csv`,
+      filename: this.file(`info-${pad(s.loads)}`),
       data: `${Object.keys(info).join(",")}\n${csvLine(Object.values(info))}\n`,
     });
     this.save();

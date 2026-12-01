@@ -4,7 +4,6 @@ window.CONFIG = {
   // Drive folder, one folder per subject), or else a DataPipe experiment ID. With
   // neither, or with ?test=1 in the link, it runs in test mode: nothing is sent, the
   // rows are printed to the browser console (F12) instead.
-  driveURL: "https://script.google.com/macros/s/AKfycbxCr2mN2rvJfvgrKSv16ZazdOUZR7zHMizolq_H-ldPvLaZ5FV8CrL-6ycF4YMXUKqT/exec",
+  driveURL: "https://script.google.com/macros/s/AKfycbwtvOqrBesXx3rzj-otVyLTTvYgDhTOT6Etbl1WnQQSWHajrkXRGTSQW5SK0qm5vYX4/exec",
   experimentID: "",
-  taskMinutes: 30, // no new round starts after this, per part
 };

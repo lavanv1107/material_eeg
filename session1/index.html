@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-mode="online">
+<html lang="en" data-mode="online" data-session="1">
 <head>
 <meta charset="utf-8">
 <title>Session 1</title>
@@ -133,6 +133,31 @@
   #done { position: absolute; right: 4vh; bottom: 4vh; font-size: 2.4vh; }
   #done:disabled { visibility: hidden; } /* shown only once every item is inside */
 
+  /* rating screen (session 2): the object on the left, five 5-point scales on the right */
+  .rate-layout { display: flex; align-items: center; gap: 8vh; }
+  #rate-image { width: 44vh; height: 44vh; object-fit: contain; }
+  .scales { width: 56vh; display: grid; gap: 3.2vh; }
+  .scale h2 { font-size: 2.8vh; font-weight: 700; margin-bottom: 0.6vh; }
+  .scale .track { position: relative; padding: 0 1.4vh; }
+  .scale .ticks { position: absolute; left: 1.4vh; right: 1.4vh; top: 50%; display: flex; justify-content: space-between; pointer-events: none; }
+  .scale .ticks span { width: 0.8vh; height: 0.8vh; margin: -0.4vh; border-radius: 50%; background: var(--faint); }
+  .scale input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    display: block; width: calc(100% + 2.8vh); margin: 0 -1.4vh; height: 2.8vh;
+    background: transparent; cursor: pointer;
+  }
+  .scale input[type="range"]::-webkit-slider-runnable-track { height: 0.6vh; border-radius: 0.3vh; background: rgba(255, 255, 255, 0.45); }
+  .scale input[type="range"]::-moz-range-track { height: 0.6vh; border-radius: 0.3vh; background: rgba(255, 255, 255, 0.45); }
+  .scale input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 2.8vh; height: 2.8vh; margin-top: -1.1vh; border-radius: 50%;
+    background: var(--white); border: 0.3vh solid var(--black);
+  }
+  .scale input[type="range"]::-moz-range-thumb { width: 2.2vh; height: 2.2vh; border-radius: 50%; background: var(--white); border: 0.3vh solid var(--black); }
+  .scale input[type="range"]:focus-visible { outline: 0.4vh solid var(--white); outline-offset: 0.6vh; }
+  .scale .ends { display: flex; justify-content: space-between; color: var(--soft); font-size: 2.2vh; margin-top: 0.4vh; }
+  #rate-done { position: absolute; right: 4vh; bottom: 4vh; font-size: 2.4vh; }
+
   /* tutorial: animated demos before the first part */
   .tut { width: min(76vh, 92vw); font-size: 2.4vh; line-height: 1.5; }
   .tut h1 { font-size: 4.4vh; line-height: 1.15; font-weight: 700; margin-bottom: 0.6em; }
@@ -209,6 +234,15 @@
   </div>
 </section>
 
+<section id="rate" class="screen">
+  <p class="status" id="rate-count"></p>
+  <div class="rate-layout">
+    <img id="rate-image" alt="" draggable="false">
+    <div class="scales" id="scales"></div>
+  </div>
+  <button id="rate-done" type="button">Continue</button>
+</section>
+
 <section id="trial" class="screen">
   <svg id="ring"><circle class="disc"/></svg>
   <div id="items"></div>
@@ -217,6 +251,7 @@
   <button id="done" disabled>Continue</button>
 </section>
 
+<script src="sessions.js"></script>
 <script src="config.js"></script>
 <script src="online.js"></script>
 <script>
@@ -236,11 +271,30 @@ const TEXT = {
       "The session has two parts. Before the first, a few short animations show how it works.",
     ],
   },
-  // each part opens with a miniature of its first round (see partScreen)
+  welcome2: {
+    title: "Welcome to Session 2",
+    body: [
+      "This session has two parts. First you arrange pictures of objects by how similar they look, like in Session 1. Then you rate each object on five qualities.",
+      "To see a picture larger while arranging, hold the Shift key and point at it, or hold the right mouse button on it.",
+    ],
+  },
+  // each part opens with a miniature of its first round (see drawPreview)
   silhouettes: {
     title: "Outlines of Objects",
     body: [
       "You will arrange the outlines of objects, shown as dark shapes. The first round shows all of them, like above. Later rounds show a few of them again: arrange those relative to each other.",
+    ],
+  },
+  objects: {
+    title: "Whole Objects",
+    body: [
+      "You will arrange pictures of whole objects. The first round shows all of them, like above. Later rounds show a few of them again: arrange those relative to each other.",
+    ],
+  },
+  ratings: {
+    title: "Rate Each Object",
+    body: [
+      "You will see the objects one at a time. For each one, move the five sliders to describe it, then click Continue.",
     ],
   },
   crops: {
@@ -265,6 +319,10 @@ const TEXT = {
   welcome_back: {
     title: "Welcome Back",
     body: ["You can go on from where you stopped. The round you were on when you left starts again."],
+  },
+  locked: {
+    title: "Please Finish Session 1 First",
+    body: ["Session 2 opens once you have finished Session 1 in this browser. Please go back to your link and complete Session 1 first."],
   },
   missing_id: {
     title: "This Link Is Incomplete",
@@ -782,13 +840,59 @@ function drawPreview(preview) {
   box.replaceChildren(disc, ...imgs);
 }
 
+// ---- ratings (session 2): one object at a time, five 5-point scales starting in the middle ----
+function rateTrial(src, label) {
+  $("rate-count").textContent = label;
+  $("rate-image").src = src;
+  const changed = new Set();
+  const inputs = SCALES.map((s) => {
+    const input = Object.assign(document.createElement("input"), { type: "range", min: 1, max: 5, step: 1, value: 3 });
+    input.setAttribute("aria-label", `${s.title}, from ${s.low} (1) to ${s.high} (5)`);
+    input.addEventListener("input", () => changed.add(s.name));
+    const ticks = document.createElement("div");
+    ticks.className = "ticks";
+    ticks.append(...[1, 2, 3, 4, 5].map(() => document.createElement("span")));
+    const track = document.createElement("div");
+    track.className = "track";
+    track.append(ticks, input);
+    const ends = document.createElement("div");
+    ends.className = "ends";
+    ends.append(Object.assign(document.createElement("span"), { textContent: s.low }), Object.assign(document.createElement("span"), { textContent: s.high }));
+    const box = document.createElement("div");
+    box.className = "scale";
+    box.append(Object.assign(document.createElement("h2"), { textContent: s.title }), track, ends);
+    return [box, input];
+  });
+  $("scales").replaceChildren(...inputs.map(([box]) => box));
+  show("rate");
+  const t0 = performance.now();
+  return new Promise((resolve) => {
+    const done = $("rate-done");
+    done.onclick = () => {
+      done.onclick = null;
+      done.blur();
+      resolve({ values: inputs.map(([, input]) => Number(input.value)), changed: changed.size, seconds: (performance.now() - t0) / 1000 });
+    };
+  });
+}
+
+async function runRatings(task) {
+  const { images } = await api.start_block(task);
+  for (;;) {
+    const t = await api.next_trial();
+    if (!t) return;
+    const res = await rateTrial(images[t.items[0]], `Object ${t.trial} of ${t.total}`);
+    await api.save_ratings(res.values, res.changed, res.seconds);
+  }
+}
+
 async function runBlock(task, before) {
   const { images } = await api.start_block(task);
   if (before) await before(images);
   for (;;) {
     const t = await api.next_trial();
     if (!t) return;
-    const res = await arrangeTrial(t.items.map((i) => images[i]), `Round ${t.trial} of ${t.total}`, task === "crops");
+    const res = await arrangeTrial(t.items.map((i) => images[i]), `Round ${t.trial} of ${t.total}`, task === "crops"); // crops are discs
     await api.save_trial(res.positions, res.seconds, res.zooms, res.zoomSeconds);
   }
 }
@@ -798,15 +902,21 @@ async function runBlock(task, before) {
 // started, so a returning participant goes on where they were; the desktop app always
 // starts from the beginning
 async function run(tasks, progress = {}, resumed = false) {
-  await textScreen(resumed ? "welcome_back" : "welcome");
+  await textScreen(resumed ? "welcome_back" : SESSION.number === 2 ? "welcome2" : "welcome");
   if (ONLINE) document.documentElement.requestFullscreen?.().catch(() => {});
   for (const [k, task] of tasks.entries()) {
     if (progress[task] === "done") continue;
     if (k && progress[task] !== "started") await textScreen("break");
+    const part = tasks.length > 1 ? `Part ${k + 1} of ${tasks.length}` : "";
+    if (task === "ratings") {
+      await textScreen(task, part);
+      await runRatings(task);
+      continue;
+    }
     const preview = { images: await api.preview_images(task), round: task === "crops" };
-    await textScreen(task, tasks.length > 1 ? `Part ${k + 1} of ${tasks.length}` : "", "Continue", preview);
+    await textScreen(task, part, "Continue", preview);
     drawPreview(null);
-    if (k === 0 && progress[task] !== "started") await tutorial(await api.preview_images(`tutorial_${task}`), task);
+    if (SESSION.tutorial && k === 0 && progress[task] !== "started") await tutorial(await api.preview_images(`tutorial_${task}`), task);
     await runBlock(task);
   }
   if (!ONLINE) {
@@ -855,6 +965,7 @@ async function startOnline() {
   if (!fine || innerWidth < 1000 || innerHeight < 600) return textScreen("device", "", null);
   api = new OnlineSession();
   const res = await api.setup(id);
+  if (res.locked) return textScreen("locked", "", null);
   if (res.test) document.body.insertAdjacentHTML("beforeend", '<p class="test-badge">Test Mode: Nothing Is Sent</p>');
   if (res.finished) return textScreen("already_done", "", null);
   leaving = true;
