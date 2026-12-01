@@ -98,7 +98,7 @@
   .status {
     position: absolute;
     left: 4vh;
-    bottom: 4vh;
+    top: 4vh;
     font-size: 2.2vh;
     line-height: 1.4;
   }
@@ -314,6 +314,9 @@ function textScreen(key, part = "", action = "Continue") {
 // random side), in columns next to the circle with up to ROWS items each, every column
 // spread evenly over the full height
 const ROWS = 10;
+// the start columns stay between these heights (item edges, height units), clear of
+// the round counter at the top left and the Continue button at the bottom right
+const SLOTS_TOP = 0.37, SLOTS_BOTTOM = -0.38;
 function startSlots(n) {
   const half = innerWidth / innerHeight / 2;
   // at least one column; on narrow screens (4:3, 5:4) items in a column may overlap
@@ -326,7 +329,7 @@ function startSlots(n) {
     for (let i = 0; i < k; i++) {
       const c = Math.floor(i / perCol), r = i % perCol;
       const m = Math.min(perCol, k - c * perCol);
-      slots.push([signs[s] * (ARENA + ITEM + c * ITEM_GAP), 0.42 - ((r + 0.5) * 0.84) / m]);
+      slots.push([signs[s] * (ARENA + ITEM + c * ITEM_GAP), SLOTS_TOP - ((r + 0.5) * (SLOTS_TOP - SLOTS_BOTTOM)) / m]);
     }
   });
   return slots;
@@ -714,9 +717,9 @@ function tutorial(images, task, full) {
         "To see a picture larger, point at it and hold Shift, or hold the right mouse button on it.",
       ].map((s) => Object.assign(document.createElement("p"), { textContent: s })));
       back.hidden = false;
-      back.textContent = "Show the steps again";
+      back.textContent = "Show the Steps Again";
       back.onclick = () => step(0);
-      next.textContent = "Start practice";
+      next.textContent = "Start Practice";
       next.onclick = finish;
     };
     const step = (k) => {
@@ -729,7 +732,7 @@ function tutorial(images, task, full) {
       back.textContent = "Back";
       back.onclick = () => step(k - 1);
       const last = k === DEMOS.length - 1;
-      next.textContent = last ? "Start practice" : "Next";
+      next.textContent = last ? "Start Practice" : "Next";
       next.onclick = last ? finish : () => step(k + 1);
       stop = playDemo(demo, images, pairs, round);
     };
@@ -743,7 +746,7 @@ async function runBlock(task, before) {
   for (;;) {
     const t = await api.next_trial();
     if (!t) return;
-    const label = task.startsWith("practice") ? "Practice round" : `Round ${t.trial} of ${t.total}`;
+    const label = task.startsWith("practice") ? "Practice" : `Round ${t.trial} of ${t.total}`;
     const res = await arrangeTrial(t.items.map((i) => images[i]), label, task.endsWith("crops"));
     await api.save_trial(res.positions, res.seconds, res.zooms, res.zoomSeconds);
   }
@@ -813,7 +816,7 @@ async function startOnline() {
   if (!fine || innerWidth < 1000 || innerHeight < 600) return textScreen("device", "", null);
   api = new OnlineSession();
   const res = await api.setup(id);
-  if (res.test) document.body.insertAdjacentHTML("beforeend", '<p class="test-badge">Test mode: nothing is sent</p>');
+  if (res.test) document.body.insertAdjacentHTML("beforeend", '<p class="test-badge">Test Mode: Nothing Is Sent</p>');
   if (res.finished) return textScreen("already_done", "", null);
   leaving = true;
   await run(res.tasks, res.practice, res.progress, res.resumed);
