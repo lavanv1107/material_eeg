@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study Sessions</title>
+<style>
+  @font-face { font-family: "Atkinson"; src: url("session1/fonts/atkinson-400.woff2") format("woff2"); font-weight: 400; }
+  @font-face { font-family: "Atkinson"; src: url("session1/fonts/atkinson-700.woff2") format("woff2"); font-weight: 700; }
+
+  /* the same achromatic look as the sessions themselves */
+  :root {
+    --surround: #6e6e6e;
+    --panel: rgba(0, 0, 0, 0.1);
+    --white: #ffffff;
+    --black: #000000;
+    --soft: rgba(255, 255, 255, 0.7);
+    --faint: rgba(255, 255, 255, 0.35);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body {
+    min-height: 100%;
+    background: var(--surround);
+    color: var(--white);
+    font-family: "Atkinson", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 40px 16px; }
+  main { width: min(36em, 100%); font-size: 18px; line-height: 1.5; }
+  h1 { font-size: clamp(30px, 8vw, 40px); text-wrap: balance; line-height: 1.1; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 0.5em; }
+  .lead { color: var(--soft); margin-bottom: 1.6em; }
+  .sessions { display: grid; gap: 14px; list-style: none; padding: 0; }
+  .session {
+    display: flex; align-items: center; gap: 20px;
+    padding: 18px 20px;
+    border-radius: 14px;
+    background: var(--panel);
+  }
+  .session .info { flex: 1; min-width: 0; }
+  .session h2 { font-size: 22px; font-weight: 700; }
+  .session p { color: var(--soft); font-size: 16px; }
+  .session.closed h2, .session.closed p { color: var(--faint); }
+  a.button, span.button {
+    flex: none;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 0.5em 1.8em;
+    text-decoration: none;
+    border: 2px solid var(--white);
+  }
+  a.button { background: var(--white); color: var(--black); }
+  a.button:hover { background: #e5e5e5; border-color: #e5e5e5; }
+  a.button:focus-visible { outline: 4px solid var(--white); outline-offset: 4px; }
+  span.button { color: var(--faint); border-color: var(--faint); }
+  @media (max-width: 480px) {
+    .session { flex-direction: column; align-items: flex-start; }
+  }
+</style>
+</head>
+<body>
+<main id="main"></main>
+
+<script>
+// the study's landing page: participants open their own link (…/material_eeg/?id=17)
+// and pick a session; the id is passed on. Progress comes from each session's record in
+// this browser (session1-17 in localStorage): Start, Continue, or Done once finished
+// (then it cannot be opened again). A session with `after` opens only once that one is
+// done; set open: false to close a session for everyone.
+const SESSIONS = [
+  { key: "session1", folder: "session1/", title: "Session 1", open: true },
+  { key: "session2", folder: "session2/", title: "Session 2", open: true, after: "session1", afterTitle: "Session 1" },
+];
+
+const main = document.getElementById("main");
+const id = new URLSearchParams(location.search).get("id");
+const test = new URLSearchParams(location.search).get("test") === "1"; // passed on to the sessions
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+
+function progress(key) {
+  try {
+    const state = JSON.parse(localStorage.getItem(`${key}-${id}`));
+    if (!state) return "new";
+    return state.finished ? "finished" : "started";
+  } catch {
+    return "new";
+  }
+}
+
+if (!id || !/^\d+$/.test(id)) {
+  main.append(
+    el("h1", { textContent: "This Link Is Incomplete" }),
+    el("p", { className: "lead", textContent: "The link is missing your participant number. Please open the exact link you were sent, or contact the researcher." }),
+  );
+} else {
+  main.append(
+    el("h1", { textContent: "Welcome" }),
+    el("p", { className: "lead", textContent: "Choose a session to start. Please use a laptop or desktop computer, and finish each session in the same browser." }),
+  );
+  const list = el("ul", { className: "sessions" });
+  for (const s of SESSIONS) {
+    const waiting = s.after && progress(s.after) !== "finished";
+    const state = !s.open || waiting ? "closed" : progress(s.key);
+    const button = state === "closed" ? el("span", { className: "button", textContent: waiting ? `After ${s.afterTitle}` : "Not Open Yet" })
+      : state === "finished" ? el("span", { className: "button", textContent: "Done" })
+      : el("a", { className: "button", href: `${s.folder}?id=${id}${test ? "&test=1" : ""}`, textContent: state === "started" ? "Continue" : "Start" });
+    list.append(el("li", { className: `session${state === "closed" || state === "finished" ? " closed" : ""}` },
+      el("div", { className: "info" }, el("h2", { textContent: s.title })),
+      button));
+  }
+  main.append(list);
+}
+</script>
+</body>
+</html>
