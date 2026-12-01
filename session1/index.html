@@ -126,7 +126,21 @@
   .rate-layout { display: flex; align-items: center; gap: 8vh; }
   #rate-image { width: 44vh; height: 44vh; object-fit: contain; border-radius: 1vh; } /* the original photo, white background */
   .scales { width: 56vh; display: grid; gap: 3.2vh; }
-  .scale h2 { font-size: 2.8vh; font-weight: 700; margin-bottom: 0.6vh; }
+  .scale h2 { font-size: 2.8vh; font-weight: 700; margin-bottom: 0.6vh; display: flex; align-items: center; gap: 1vh; }
+  /* (i) next to a scale's title: hover or focus shows what the property means */
+  .info {
+    position: relative; display: inline-flex; align-items: center; justify-content: center;
+    width: 2.4vh; height: 2.4vh; border-radius: 50%; border: 0.2vh solid var(--soft);
+    color: var(--soft); font-size: 1.6vh; font-weight: 700; font-style: italic; cursor: help;
+  }
+  .info:hover, .info:focus-visible { color: var(--white); border-color: var(--white); outline: none; }
+  .info .tip {
+    display: none; position: absolute; left: calc(100% + 1.2vh); top: 50%; transform: translateY(-50%); z-index: 10;
+    width: 40vh; padding: 1.2vh 1.6vh; border-radius: 1vh;
+    background: var(--white); color: var(--black); box-shadow: 0 0.6vh 1.6vh rgba(0, 0, 0, 0.35);
+    font-size: 2vh; font-weight: 400; font-style: normal; line-height: 1.45; cursor: default;
+  }
+  .info:hover .tip, .info:focus-visible .tip { display: block; }
   .scale .track { position: relative; padding: 0 1.4vh; }
   .scale .ticks { position: absolute; left: 1.4vh; right: 1.4vh; top: 50%; display: flex; justify-content: space-between; pointer-events: none; }
   .scale .ticks span { width: 0.8vh; height: 0.8vh; margin: -0.4vh; border-radius: 50%; background: var(--faint); }
@@ -845,7 +859,12 @@ function rateTrial(src, label) {
     ends.append(Object.assign(document.createElement("span"), { textContent: s.low }), Object.assign(document.createElement("span"), { textContent: s.high }));
     const box = document.createElement("div");
     box.className = "scale";
-    box.append(Object.assign(document.createElement("h2"), { textContent: s.title }), track, ends);
+    const info = Object.assign(document.createElement("span"), { className: "info", tabIndex: 0, textContent: "i" });
+    info.setAttribute("aria-label", `What ${s.title.toLowerCase()} means`);
+    info.append(Object.assign(document.createElement("span"), { className: "tip", textContent: s.info, role: "tooltip" }));
+    const title = Object.assign(document.createElement("h2"), { textContent: s.title });
+    title.append(info);
+    box.append(title, track, ends);
     return [box, input];
   });
   $("scales").replaceChildren(...inputs.map(([box]) => box));
