@@ -61,6 +61,14 @@
   #text-preview .disc { position: absolute; border-radius: 50%; background: var(--arena); }
   #text-preview img { position: absolute; }
   #text-preview.round img { border-radius: 50%; }
+  /* miniature of a rating screen (cq units: % of the preview box, so it scales with it) */
+  #text-preview { container-type: size; }
+  #text-preview .rp-img { left: 19.6%; top: 28%; width: 24.7%; height: 44%; object-fit: contain; border-radius: 1cqh; }
+  #text-preview .rp-scales { position: absolute; left: 48.9%; width: 31.5%; top: 50%; transform: translateY(-50%); display: grid; gap: 3.2cqh; }
+  #text-preview .rp-scale b { display: block; font-size: 2.8cqh; line-height: 1.2; margin-bottom: 0.6cqh; }
+  #text-preview .rp-track { position: relative; height: 0.6cqh; border-radius: 0.3cqh; background: rgba(255, 255, 255, 0.45); margin: 1.1cqh 0; }
+  #text-preview .rp-track i { position: absolute; left: 50%; top: 50%; width: 2.8cqh; height: 2.8cqh; margin: -1.4cqh; border-radius: 50%; background: var(--white); }
+  #text-preview .rp-ends { display: flex; justify-content: space-between; font-size: 2.2cqh; line-height: 1.2; color: var(--soft); }
   #text-continue[hidden] { display: none; }
   .test-badge { position: fixed; top: 2vh; right: 2vh; font-size: 1.8vh; color: var(--soft); z-index: 200000; }
   /* test mode only: skip rounds to look through the screens quickly */
@@ -252,20 +260,6 @@ const ZOOM = 3;         // enlargement while the right button (or Shift) is held
 const ONLINE = document.documentElement.dataset.mode === "online";
 
 const TEXT = {
-  welcome: {
-    title: "Welcome, and Thank You for Taking Part",
-    body: [
-      "You will arrange pictures on the screen by how similar they look. Drag a picture with the mouse to move it. To see a picture larger, hold the Shift key and point at it with the mouse, or hold the right mouse button on it.",
-      "The session has two parts. Before the first, a few short animations show how it works.",
-    ],
-  },
-  welcome2: {
-    title: "Welcome to Session 2",
-    body: [
-      "This session has two parts. First you arrange pictures of objects by how similar they look, like in Session 1. Then you rate each object on five qualities.",
-      "To see a picture larger while arranging, hold the Shift key and point at it, or hold the right mouse button on it.",
-    ],
-  },
   // each part opens with a miniature of its first round (see drawPreview)
   silhouettes: {
     title: "Outlines of Objects",
@@ -282,7 +276,7 @@ const TEXT = {
   ratings: {
     title: "Rate Each Object",
     body: [
-      "You will see the objects one at a time. For each one, move the five sliders to describe it, then click Continue.",
+      "You will see the objects one at a time, like above. For each one, move the five sliders to describe it, then click Continue.",
     ],
   },
   crops: {
@@ -818,6 +812,24 @@ function drawPreview(preview) {
   const box = $("text-preview");
   box.hidden = !preview;
   if (!preview) return box.replaceChildren();
+  if (preview.rating) {
+    // a still rating screen: one photo and the five scales, handles in the middle
+    box.classList.remove("round");
+    const img = Object.assign(new Image(), { src: preview.rating, alt: "", className: "rp-img" });
+    const scales = document.createElement("div");
+    scales.className = "rp-scales";
+    for (const s of SCALES) {
+      const row = document.createElement("div");
+      row.className = "rp-scale";
+      row.innerHTML = `<b></b><div class="rp-track"><i></i></div><div class="rp-ends"><span></span><span></span></div>`;
+      row.querySelector("b").textContent = s.title;
+      const [low, high] = row.querySelectorAll(".rp-ends span");
+      low.textContent = s.low;
+      high.textContent = s.high;
+      scales.append(row);
+    }
+    return box.replaceChildren(img, scales);
+  }
   box.classList.toggle("round", preview.round);
   const ratio = 16 / 9, toX = (x) => 50 + (x / ratio) * 100, toY = (y) => 50 - y * 100;
   const disc = document.createElement("div");
@@ -913,15 +925,15 @@ async function runBlock(task, before) {
 // first part, the tutorial animations. Online, progress says which parts are done or
 // started, so a participant who comes back (through the home page) goes straight on
 // with the part they were in; the desktop app always starts from the beginning
-async function run(tasks, progress = {}, resumed = false) {
-  if (!resumed) await textScreen(SESSION.number === 2 ? "welcome2" : "welcome");
-  if (ONLINE) document.documentElement.requestFullscreen?.().catch(() => {});
+async function run(tasks, progress = {}) {
   for (const [k, task] of tasks.entries()) {
     if (progress[task] === "done") continue;
     if (k && progress[task] !== "started") await textScreen("break");
     const part = tasks.length > 1 ? `Part ${k + 1} of ${tasks.length}` : "";
     if (task === "ratings") {
-      await textScreen(task, part);
+      const photos = await api.preview_images(task);
+      await textScreen(task, part, "Continue", { rating: photos[Math.floor(Math.random() * photos.length)] });
+      drawPreview(null);
       await runRatings(task);
       continue;
     }
@@ -943,6 +955,14 @@ async function run(tasks, progress = {}, resumed = false) {
   await textScreen("end_online", "", "Back to Home");
   goHome();
 }
+
+// online: go fullscreen at the first button click (a browser allows it only right
+// after a click); if the participant leaves fullscreen, the next button click asks again
+document.addEventListener("click", (e) => {
+  if (ONLINE && !document.fullscreenElement && e.target.closest("button") && leaving) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+}, true);
 
 // right-click is the zoom, never the browser menu
 document.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -997,7 +1017,7 @@ async function startOnline() {
   }
   if (res.finished) return textScreen("already_done", "", "Back to Home").then(goHome);
   leaving = true;
-  await run(res.tasks, res.progress, res.resumed);
+  await run(res.tasks, res.progress);
 }
 if (ONLINE) {
   show("text");
