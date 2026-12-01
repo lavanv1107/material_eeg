@@ -442,26 +442,39 @@ function arrangeTrial(sources, label, round) {
   });
 
   // Shift held while pointing at an item zooms it too (right-click-and-hold is
-  // awkward on a trackpad)
-  let hovered = null;
+  // awkward on a trackpad), in any order: Shift then point, or point then Shift, and
+  // moving onto another item while Shift is down zooms that one instead. Pointer
+  // events carry the Shift state too, so it also works when a key press does not
+  // reach the page (keyboard focus elsewhere)
+  let hovered = null, shiftDown = false;
+  const shiftZoom = (k) => {
+    if (drag || (held && !held.shift) || (held && held.k === k)) return;
+    if (held) endZoom();
+    startZoom(k);
+    held.shift = true;
+  };
   imgs.forEach((img, k) => {
-    img.addEventListener("pointerenter", () => { hovered = k; });
+    const over = (e) => {
+      hovered = k;
+      if (shiftDown || e.shiftKey) shiftZoom(k);
+    };
+    img.addEventListener("pointerenter", over);
+    img.addEventListener("pointermove", (e) => { if (hovered !== k || (e.shiftKey && !held)) over(e); });
     img.addEventListener("pointerleave", () => { if (hovered === k) hovered = null; });
   });
   const onKey = (e) => {
     if (e.key !== "Shift") return;
-    if (e.type === "keydown" && !e.repeat && hovered !== null && !drag && !held) {
-      startZoom(hovered);
-      held.shift = true;
-    } else if (e.type === "keyup" && held && held.shift) {
-      endZoom();
-    }
+    shiftDown = e.type === "keydown";
+    if (shiftDown && hovered !== null) shiftZoom(hovered);
+    if (!shiftDown && held && held.shift) endZoom();
   };
   document.addEventListener("keydown", onKey);
   document.addEventListener("keyup", onKey);
 
   const onPointer = (e) => {
     if (held && !held.shift && !(e.buttons & 2)) endZoom();
+    // a Shift release the page did not hear about
+    if (held && held.shift && e.type === "pointermove" && !e.shiftKey && !shiftDown) endZoom();
     if (drag && !(e.buttons & 1)) endDrag();
     if (drag && e.type === "pointermove") {
       const x = (e.clientX - W / 2) / H + drag.off[0];
@@ -472,6 +485,7 @@ function arrangeTrial(sources, label, round) {
     }
   };
   const onBlur = () => {
+    shiftDown = false;
     if (held) endZoom();
     if (drag) endDrag();
   };
@@ -693,7 +707,7 @@ function demoPairs(task) {
     : { same: [0, 0], turn: 25, other: 3, far: [1, 5] };
 }
 
-// full: step through every demo; otherwise a short reminder that can open them
+// full: step through every demo; otherwise a short reminder
 function tutorial(images, task, full) {
   const round = task.endsWith("crops"), pairs = demoPairs(task);
   const back = $("tut-back"), next = $("tut-next"), stage = $("tut-stage");
@@ -716,9 +730,8 @@ function tutorial(images, task, full) {
         "Drag the pictures into the circle: similar ones close together, different ones far apart. Only the distances matter.",
         "To see a picture larger, point at it and hold Shift, or hold the right mouse button on it.",
       ].map((s) => Object.assign(document.createElement("p"), { textContent: s })));
-      back.hidden = false;
-      back.textContent = "Show the Steps Again";
-      back.onclick = () => step(0);
+      back.hidden = true;
+      back.onclick = null;
       next.textContent = "Start Practice";
       next.onclick = finish;
     };
