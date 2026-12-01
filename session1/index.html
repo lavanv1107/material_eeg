@@ -63,6 +63,10 @@
   #text-preview.round img { border-radius: 50%; }
   #text-continue[hidden] { display: none; }
   .test-badge { position: fixed; top: 2vh; right: 2vh; font-size: 1.8vh; color: var(--soft); z-index: 200000; }
+  /* test mode only: skip rounds to look through the screens quickly */
+  .test-skip { position: fixed; top: 5.5vh; right: 2vh; z-index: 200000; display: flex; gap: 1vh; }
+  .test-skip[hidden] { display: none; }
+  .test-skip button { font-size: 1.8vh; padding: 0.3em 1.2em; background: transparent; color: var(--white); }
 
 
   /* trial */
@@ -313,7 +317,18 @@ let api = null;
 
 function show(id) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("on", s.id === id));
+  const panel = document.querySelector(".test-skip");
+  if (panel) panel.hidden = id !== "trial" && id !== "rate";
 }
+
+// test mode: skipRound finishes the round on screen (set while one is showing);
+// skipPart also finishes the rest of the part without showing it
+let skipRound = null, skipPart = false;
+const randomInCircle = (n) => Array.from({ length: n }, () => {
+  const r = 0.9 * Math.sqrt(Math.random()), a = 2 * Math.PI * Math.random();
+  return [r * Math.cos(a), r * Math.sin(a)];
+});
+const randomRatings = () => SCALES.map(() => 1 + Math.floor(5 * Math.random()));
 
 // preview: {images, round} to show a miniature of a round above the text
 function textScreen(key, part = "", action = "Continue", preview = null, extra = []) {
@@ -539,9 +554,9 @@ function arrangeTrial(sources, label, round) {
 
   const t0 = performance.now();
   return new Promise((resolve) => {
-    done.onclick = () => {
-      if (inside() < n || drag || held) return;
+    const finish = (positions) => {
       done.onclick = null;
+      skipRound = null;
       done.blur();
       for (const type of ["pointermove", "pointerup", "pointercancel"]) document.removeEventListener(type, onPointer);
       window.removeEventListener("blur", onBlur);
@@ -549,12 +564,16 @@ function arrangeTrial(sources, label, round) {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("keyup", onKey);
       box.replaceChildren();
-      resolve({
-        positions: pos.map(([x, y]) => [x / ARENA, y / ARENA]),
-        seconds: (performance.now() - t0) / 1000,
-        zooms,
-        zoomSeconds,
-      });
+      resolve({ positions, seconds: (performance.now() - t0) / 1000, zooms, zoomSeconds });
+    };
+    done.onclick = () => {
+      if (inside() < n || drag || held) return;
+      finish(pos.map(([x, y]) => [x / ARENA, y / ARENA]));
+    };
+    skipRound = () => {
+      if (held) endZoom();
+      if (drag) endDrag();
+      finish(randomInCircle(n));
     };
   });
 }
@@ -834,11 +853,14 @@ function rateTrial(src, label) {
   const t0 = performance.now();
   return new Promise((resolve) => {
     const done = $("rate-done");
-    done.onclick = () => {
+    const finish = (values, n) => {
       done.onclick = null;
+      skipRound = null;
       done.blur();
-      resolve({ values: inputs.map(([, input]) => Number(input.value)), changed: changed.size, seconds: (performance.now() - t0) / 1000 });
+      resolve({ values, changed: n, seconds: (performance.now() - t0) / 1000 });
     };
+    done.onclick = () => finish(inputs.map(([, input]) => Number(input.value)), changed.size);
+    skipRound = () => finish(randomRatings(), SCALES.length);
   });
 }
 
@@ -846,8 +868,9 @@ async function runRatings(task) {
   const { images } = await api.start_block(task);
   for (;;) {
     const t = await api.next_trial();
-    if (!t) return;
-    const res = await rateTrial(images[t.items[0]], `Object ${t.trial} of ${t.total}`);
+    if (!t) return (skipPart = false);
+    const res = skipPart ? { values: randomRatings(), changed: SCALES.length, seconds: 0 }
+      : await rateTrial(images[t.items[0]], `Object ${t.trial} of ${t.total}`);
     await api.save_ratings(res.values, res.changed, res.seconds);
   }
 }
@@ -857,8 +880,10 @@ async function runBlock(task, before) {
   if (before) await before(images);
   for (;;) {
     const t = await api.next_trial();
-    if (!t) return;
-    const res = await arrangeTrial(t.items.map((i) => images[i]), `Round ${t.trial} of ${t.total}`, task === "crops"); // crops are discs
+    if (!t) return (skipPart = false);
+    const n = t.items.length, zeros = new Array(n).fill(0);
+    const res = skipPart ? { positions: randomInCircle(n), seconds: 0, zooms: zeros, zoomSeconds: zeros }
+      : await arrangeTrial(t.items.map((i) => images[i]), `Round ${t.trial} of ${t.total}`, task === "crops"); // crops are discs
     await api.save_trial(res.positions, res.seconds, res.zooms, res.zoomSeconds);
   }
 }
@@ -944,7 +969,11 @@ async function startOnline() {
   api = new OnlineSession();
   const res = await api.setup(id);
   if (res.locked) return textScreen("locked", "", "Back to Home").then(goHome);
-  if (res.test) document.body.insertAdjacentHTML("beforeend", '<p class="test-badge">Test Mode: Nothing Is Sent</p>');
+  if (res.test) {
+    document.body.insertAdjacentHTML("beforeend", '<p class="test-badge">Test Mode: Nothing Is Sent</p><div class="test-skip" hidden><button type="button" id="skip-round">Skip Round</button><button type="button" id="skip-part">Skip Part</button></div>');
+    $("skip-round").onclick = () => skipRound?.();
+    $("skip-part").onclick = () => { skipPart = true; skipRound?.(); };
+  }
   if (res.finished) return textScreen("already_done", "", "Back to Home").then(goHome);
   leaving = true;
   await run(res.tasks, res.progress, res.resumed);
