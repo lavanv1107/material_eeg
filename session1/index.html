@@ -70,6 +70,16 @@
   #text-preview .rp-track i { position: absolute; left: 50%; top: 50%; width: 2.8cqh; height: 2.8cqh; margin: -1.4cqh; border-radius: 50%; background: var(--white); }
   #text-preview .rp-ends { display: flex; justify-content: space-between; font-size: 2.2cqh; line-height: 1.2; color: var(--soft); }
   #text-continue[hidden] { display: none; }
+  /* loader on the saving screens, so participants keep the page open */
+  .spinner {
+    width: 5vh; height: 5vh; margin-top: 2.4em; border-radius: 50%;
+    border: 0.6vh solid var(--faint); border-top-color: var(--white);
+    animation: spin 0.9s linear infinite;
+  }
+  .spinner[hidden] { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation: pulse 2s ease-in-out infinite !important; } }
   .test-badge { position: fixed; top: 2vh; right: 2vh; font-size: 1.8vh; color: var(--soft); z-index: 200000; }
   /* test mode only: skip rounds to look through the screens quickly */
   .test-skip { position: fixed; top: 5.5vh; right: 2vh; z-index: 200000; display: flex; gap: 1vh; }
@@ -214,6 +224,7 @@
   <div class="page">
     <p class="part" id="text-part"></p><h1 id="text-title"></h1><div id="text-preview" hidden></div><div id="text-body"></div>
     <button id="text-continue" type="button">Continue</button>
+    <div class="spinner" id="text-spinner" hidden></div>
   </div>
 </section>
 
@@ -317,9 +328,13 @@ const TEXT = {
     title: "You Have Already Finished",
     body: ["Thank you, your answers were saved. There is nothing more to do."],
   },
+  saving: {
+    title: "Saving Your Answers",
+    body: ["Please keep this page open while your answers are saved. This usually takes a few seconds."],
+  },
   unsent: {
     title: "Still Saving",
-    body: ["Some of your answers have not reached the server yet, probably because the internet connection dropped. Please check your connection and click Try Again. Do not close this tab."],
+    body: ["Saving is taking longer than usual, perhaps because the internet connection is slow. Please keep this page open; it keeps trying on its own."],
   },
 };
 
@@ -351,6 +366,7 @@ function textScreen(key, part = "", action = "Continue", preview = null, extra =
   const button = $("text-continue");
   button.textContent = action || "";
   button.hidden = !action; // no button: a screen that ends the session
+  $("text-spinner").hidden = true;
   show("text");
   return new Promise((resolve) => {
     button.onclick = () => {
@@ -951,7 +967,13 @@ async function run(tasks, progress = {}) {
     api.quit();
     return;
   }
-  while ((await api.finish()).unsent > 0) await textScreen("unsent", "", "Try Again");
+  // wait for the last uploads with a loader; retry by itself until everything is saved
+  const saving = (key) => { textScreen(key, "", null); $("text-spinner").hidden = false; };
+  saving("saving");
+  while ((await api.finish()).unsent > 0) {
+    saving("unsent");
+    await new Promise((r) => setTimeout(r, 5000));
+  }
   leaving = false;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   // the last session (no other session waits for it) ends here; earlier ones lead back home

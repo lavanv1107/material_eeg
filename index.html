@@ -29,6 +29,7 @@
   main { width: min(36em, 100%); font-size: 18px; line-height: 1.5; }
   h1 { font-size: clamp(30px, 8vw, 40px); text-wrap: balance; line-height: 1.1; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 0.5em; }
   .lead { color: var(--soft); margin-bottom: 1.6em; }
+  .who { color: var(--soft); margin-bottom: 0.4em; } /* the participant number, to spot a wrong link */
   .sessions { display: grid; gap: 14px; list-style: none; padding: 0; }
   .session {
     display: flex; align-items: center; gap: 20px;
@@ -108,6 +109,7 @@ if (!id || !/^\d+$/.test(id)) {
   );
 } else {
   main.append(
+    el("p", { className: "who", textContent: `Participant ${id}` }),
     el("h1", { textContent: "Welcome" }),
     el("p", { className: "lead", textContent: "Choose a session to start. Please use a laptop or desktop computer, and finish each session in the same browser." }),
   );
