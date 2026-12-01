@@ -113,7 +113,6 @@
     font-size: 2.2vh;
     line-height: 1.4;
   }
-  .status .count { color: var(--soft); }
   button {
     font: inherit;
     font-weight: 700;
@@ -243,7 +242,7 @@
   <svg id="ring"><circle class="disc"/></svg>
   <div id="items"></div>
   <img id="zoom" alt="" draggable="false">
-  <p class="status"><span id="round"></span><br><span class="count" id="count"></span></p>
+  <p class="status"><span id="round"></span></p>
   <button id="done" disabled>Continue</button>
 </section>
 
@@ -297,6 +296,10 @@ const TEXT = {
   end_online: {
     title: "All Done, Thank You!",
     body: ["Your answers have been saved."],
+  },
+  end_final: {
+    title: "All Done, Thank You!",
+    body: ["You have finished every session, and your answers have been saved. Thank you for taking part! You can close this tab now."],
   },
   locked: {
     title: "Please Finish Session 1 First",
@@ -421,7 +424,6 @@ function arrangeTrial(sources, label, round) {
   const done = $("done");
   const update = () => {
     const m = inside();
-    $("count").textContent = `${m} of ${n}`;
     done.disabled = m < n;
   };
   const clamp = ([x, y]) => {
@@ -903,7 +905,7 @@ async function runRatings(task) {
     const t = await api.next_trial();
     if (!t) return (skipPart = false);
     const res = skipPart ? { values: randomRatings(), changed: SCALES.length, seconds: 0 }
-      : await rateTrial(images[t.items[0]], `Object ${t.trial} of ${t.total}`);
+      : await rateTrial(images[t.items[0]], `${t.trial} of ${t.total}`);
     await api.save_ratings(res.values, res.changed, res.seconds);
   }
 }
@@ -916,7 +918,7 @@ async function runBlock(task, before) {
     if (!t) return (skipPart = false);
     const n = t.items.length, zeros = new Array(n).fill(0);
     const res = skipPart ? { positions: randomInCircle(n), seconds: 0, zooms: zeros, zoomSeconds: zeros }
-      : await arrangeTrial(t.items.map((i) => images[i]), `Round ${t.trial} of ${t.total}`, task === "crops"); // crops are discs
+      : await arrangeTrial(t.items.map((i) => images[i]), `${t.trial} of ${t.total}`, task === "crops"); // crops are discs
     await api.save_trial(res.positions, res.seconds, res.zooms, res.zoomSeconds);
   }
 }
@@ -952,6 +954,9 @@ async function run(tasks, progress = {}) {
   while ((await api.finish()).unsent > 0) await textScreen("unsent", "", "Try Again");
   leaving = false;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  // the last session (no other session waits for it) ends here; earlier ones lead back home
+  const last = !Object.values(SESSIONS).some((s) => s.requires === SESSION.key);
+  if (last) return textScreen("end_final", "", null);
   await textScreen("end_online", "", "Back to Home");
   goHome();
 }
