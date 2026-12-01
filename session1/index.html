@@ -119,6 +119,45 @@
   #done { position: absolute; right: 4vh; bottom: 4vh; font-size: 2.4vh; }
   #done:disabled { visibility: hidden; } /* shown only once every item is inside */
 
+  /* tutorial: animated demos before the first practice round */
+  .tut { width: min(76vh, 92vw); font-size: 2.4vh; line-height: 1.5; }
+  .tut h1 { font-size: 4.4vh; line-height: 1.15; font-weight: 700; margin-bottom: 0.6em; }
+  .tut .part { color: var(--soft); margin-bottom: 0.3em; }
+  .tut .part:empty { display: none; }
+  #tut-stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 2.3;
+    overflow: hidden;
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.08);
+  }
+  #tut-stage[hidden] { display: none; }
+  #tut-stage .disc { position: absolute; border-radius: 50%; background: var(--arena); }
+  #tut-stage .demo-item, #tut-stage .demo-zoom { position: absolute; left: 0; top: 0; will-change: transform; }
+  #tut-stage.round .demo-item, #tut-stage.round .demo-zoom { border-radius: 50%; }
+  #tut-stage .demo-zoom { z-index: 5; filter: drop-shadow(0 1vh 1.5vh rgba(0, 0, 0, 0.5)); }
+  #tut-stage .demo-cursor { position: absolute; left: 0; top: 0; z-index: 6; width: 3.2vh; height: 3.2vh; }
+  #tut-stage .demo-key {
+    position: absolute; right: 7%; bottom: 10%; z-index: 6;
+    font-size: 2vh; padding: 0.2em 1.4em;
+    border: 2px solid var(--white); border-bottom-width: 5px; border-radius: 8px;
+    color: var(--white); opacity: 0.35;
+  }
+  #tut-stage .demo-key.down { opacity: 1; background: var(--white); color: var(--black); border-bottom-width: 2px; margin-bottom: 3px; }
+  #tut-stage .demo-label {
+    /* in the empty area left of the circle, so it never covers the pictures */
+    position: absolute; left: 3%; top: 8%; width: 20%; z-index: 6;
+    font-size: 2.2vh; line-height: 1.3; font-weight: 700;
+  }
+  #tut-text { margin-top: 1em; min-height: 3em; }
+  #tut-text p + p { margin-top: 0.6em; }
+  .tut-buttons { display: flex; gap: 1em; margin-top: 1.2em; }
+  .tut-buttons button { font-size: 2.4vh; }
+  .tut-buttons button[hidden] { display: none; }
+  button.secondary { background: transparent; color: var(--white); }
+  button.secondary:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); border-color: var(--white); }
+
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; }
   }
@@ -146,6 +185,19 @@
   <div class="page">
     <p class="part" id="text-part"></p><h1 id="text-title"></h1><div id="text-body"></div>
     <button id="text-continue" type="button">Continue</button>
+  </div>
+</section>
+
+<section id="tutorial" class="screen">
+  <div class="tut">
+    <p class="part" id="tut-count"></p>
+    <h1 id="tut-title"></h1>
+    <div id="tut-stage"></div>
+    <div id="tut-text"></div>
+    <div class="tut-buttons">
+      <button id="tut-back" class="secondary" type="button">Back</button>
+      <button id="tut-next" type="button">Next</button>
+    </div>
   </div>
 </section>
 
@@ -457,8 +509,255 @@ function arrangeTrial(sources, label, round) {
   });
 }
 
-async function runBlock(task) {
+// ---- tutorial: animated demos of the task, shown before the first practice round ----
+// Drawn live with the practice pictures of the part (made-up shapes or textures), in
+// stage units: the circle has radius 1, x to the right, y up. Each demo is a function
+// of time that returns what to draw; the stage loops it.
+
+const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const seg = (t, a, b) => ease((t - a) / (b - a));
+const mix = (p, q, s) => [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s];
+
+// a cursor that moves to a point, presses, carries to another point and lets go
+function carry(t, t0, from, to, rest) {
+  const cur = { p: rest, down: false };
+  if (t < t0) return { item: from, cur: { p: mix(rest, from, seg(t, t0 - 1, t0 - 0.2)), down: false }, held: false };
+  if (t < t0 + 0.25) return { item: from, cur: { p: from, down: true }, held: true };
+  if (t < t0 + 1.55) {
+    const p = mix(from, to, seg(t, t0 + 0.25, t0 + 1.45));
+    return { item: p, cur: { p, down: true }, held: true };
+  }
+  if (t < t0 + 1.8) return { item: to, cur: { p: to, down: true }, held: true };
+  return { item: to, cur: { p: mix(to, [to[0] + 0.5, to[1] - 0.5], seg(t, t0 + 1.9, t0 + 2.6)), down: false }, held: false };
+}
+
+const DEMOS = [
+  {
+    title: "Drag Pictures into the Circle",
+    text: ["Press on a picture, keep the mouse button down while you move it, and let go inside the circle."],
+    duration: 5,
+    scene(t, img) {
+      const c = carry(t, 1.2, [-1.55, 0.4], [0.2, 0.05], [-0.6, -0.9]);
+      const fade = t < 4.3 ? 1 - seg(t, 3.9, 4.3) : seg(t, 4.4, 4.9);
+      const p = t < 4.3 ? c.item : [-1.55, 0.4];
+      return {
+        items: [
+          { src: img[0], p, o: fade, held: c.held },
+          { src: img[1], p: [-1.55, -0.4] },
+          { src: img[2], p: [1.55, 0.4] },
+          { src: img[3], p: [1.55, -0.4] },
+        ],
+        cursor: c.cur,
+      };
+    },
+  },
+  {
+    title: "Similar Pictures Go Close Together",
+    text: ["Put pictures that look alike near each other. The more alike they look, the closer they go."],
+    duration: 5.5,
+    scene(t, img, pairs) {
+      const c = carry(t, 1.2, [0.55, -0.15], [-0.18, 0.12], [0.9, -0.9]);
+      const reset = seg(t, 4.6, 5.2);
+      return {
+        items: [
+          { src: img[pairs.same[0]], p: [-0.5, 0.2] },
+          { src: img[pairs.same[1]], p: mix(c.item, [0.55, -0.15], reset), held: c.held, r: pairs.turn },
+          { src: img[pairs.other], p: [0.45, 0.6] },
+        ],
+        cursor: c.cur,
+        label: t > 2.9 && t < 4.6 ? "Similar, so close together" : null,
+      };
+    },
+  },
+  {
+    title: "Different Pictures Go Far Apart",
+    text: ["Put pictures that look different far from each other. The more different they look, the farther apart they go."],
+    duration: 5.5,
+    scene(t, img, pairs) {
+      const c = carry(t, 1.2, [0.12, -0.05], [0.72, -0.2], [0.9, -0.9]);
+      const reset = seg(t, 4.6, 5.2);
+      return {
+        items: [
+          { src: img[pairs.far[0]], p: [-0.62, 0.15] },
+          { src: img[pairs.far[1]], p: mix(c.item, [0.12, -0.05], reset), held: c.held },
+        ],
+        cursor: c.cur,
+        label: t > 2.9 && t < 4.6 ? "Different, so far apart" : null,
+      };
+    },
+  },
+  {
+    title: "Only the Distances Matter",
+    text: [
+      "Left or right, up or down makes no difference. Turned around or mirrored, an arrangement with the same distances is the same answer.",
+    ],
+    duration: 8,
+    scene(t, img) {
+      const base = [[-0.55, 0.3], [-0.25, 0.48], [0.5, -0.15], [0.2, -0.5]];
+      const angle = (Math.PI / 2) * (seg(t, 1.4, 2.6) - seg(t, 6.6, 7.6));
+      const flip = Math.cos(Math.PI * (seg(t, 4.0, 5.0) - seg(t, 6.6, 7.6)));
+      const items = base.map(([x, y], k) => {
+        const xr = x * Math.cos(angle) - y * Math.sin(angle), yr = x * Math.sin(angle) + y * Math.cos(angle);
+        return { src: img[k], p: [xr * flip, yr] };
+      });
+      const label = t < 1.3 ? "An arrangement" : t > 2.6 && t < 3.9 ? "Turned around: the same answer"
+        : t > 5.0 && t < 6.5 ? "Mirrored: the same answer" : null;
+      return { items, label };
+    },
+  },
+  {
+    title: "Look Closer When You Need To",
+    text: ["To see a picture larger, point at it and hold the Shift key, or hold the right mouse button on it. Let go to make it small again."],
+    duration: 5.6,
+    scene(t, img) {
+      const target = [0.25, 0.1], rest = [0.9, -0.85];
+      const p = t < 3.9 ? mix(rest, target, seg(t, 0.3, 1.1)) : mix(target, rest, seg(t, 4.1, 4.8));
+      const down = t > 1.5 && t < 3.6;
+      return {
+        items: [
+          { src: img[0], p: [-0.45, 0.35] },
+          { src: img[1], p: target },
+          { src: img[2], p: [-0.2, -0.45] },
+        ],
+        cursor: { p, down: false },
+        key: { down },
+        zoom: { i: 1, s: 1 + 2 * (seg(t, 1.5, 1.8) - seg(t, 3.6, 3.9)) },
+      };
+    },
+  },
+];
+
+const CURSOR_SVG = `<svg viewBox="0 0 24 24"><path d="M4 2 L4 19 L8.5 14.8 L11.6 21.6 L14.6 20.3 L11.6 13.6 L17.6 13.6 Z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
+const CURSOR_DOWN_SVG = `<svg viewBox="0 0 24 24"><circle cx="4" cy="2.5" r="3.4" fill="none" stroke="#fff" stroke-width="1.4"/><path d="M4 2 L4 19 L8.5 14.8 L11.6 21.6 L14.6 20.3 L11.6 13.6 L17.6 13.6 Z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
+
+// plays one demo on the stage until stop() is called
+function playDemo(demo, images, pairs, round) {
+  const stage = $("tut-stage");
+  stage.classList.toggle("round", round);
+  stage.replaceChildren();
+  const el = (cls, tag = "div") => {
+    const e = document.createElement(tag);
+    e.className = cls;
+    stage.appendChild(e);
+    return e;
+  };
+  const disc = el("disc");
+  const first = demo.scene(0, images, pairs);
+  const imgs = first.items.map((it) => {
+    const img = el("demo-item", "img");
+    img.src = it.src;
+    img.draggable = false;
+    return img;
+  });
+  const zoom = first.zoom ? el("demo-zoom", "img") : null;
+  const cursor = first.cursor ? el("demo-cursor") : null;
+  const key = first.key ? el("demo-key") : null;
+  if (key) key.textContent = "Shift";
+  const label = el("demo-label", "p");
+  let down = null, raf = 0;
+  const t0 = performance.now();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const frame = (now) => {
+    const W = stage.clientWidth, H = stage.clientHeight, R = H / 2.3, size = 0.3 * R;
+    const toPx = ([x, y]) => [W / 2 + x * R, H / 2 - y * R];
+    const t = ((now - t0) / 1000) % demo.duration;
+    const s = demo.scene(reduced ? demo.duration * 0.45 : t, images, pairs);
+    Object.assign(disc.style, { left: `${W / 2 - R}px`, top: `${H / 2 - R}px`, width: `${2 * R}px`, height: `${2 * R}px` });
+    s.items.forEach((it, k) => {
+      const [px, py] = toPx(it.p);
+      const sc = it.held ? 1.08 : 1;
+      imgs[k].style.width = imgs[k].style.height = `${size}px`;
+      imgs[k].style.transform = `translate3d(${px - size / 2}px, ${py - size / 2}px, 0) scale(${sc}) rotate(${it.r || 0}deg)`;
+      imgs[k].style.opacity = it.o ?? 1;
+      imgs[k].style.zIndex = it.held ? 3 : 1;
+    });
+    if (zoom) {
+      const it = s.items[s.zoom.i], z = size * s.zoom.s, [px, py] = toPx(it.p);
+      zoom.src = it.src;
+      zoom.style.display = s.zoom.s > 1.01 ? "block" : "none";
+      zoom.style.width = zoom.style.height = `${z}px`;
+      zoom.style.transform = `translate3d(${Math.max(0, Math.min(W - z, px - z / 2))}px, ${Math.max(0, Math.min(H - z, py - z / 2))}px, 0)`;
+    }
+    if (cursor) {
+      const [px, py] = toPx(s.cursor.p);
+      if (down !== s.cursor.down) {
+        down = s.cursor.down;
+        cursor.innerHTML = down ? CURSOR_DOWN_SVG : CURSOR_SVG;
+      }
+      // the arrow's tip sits at (4, 2) of its 24-unit box
+      const c = cursor.clientWidth;
+      cursor.style.transform = `translate3d(${px - (c * 4) / 24}px, ${py - (c * 2) / 24}px, 0)`;
+    }
+    if (key) key.classList.toggle("down", s.key.down);
+    label.textContent = s.label || "";
+    raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
+  return () => cancelAnimationFrame(raf);
+}
+
+// which practice pictures to pair: textures have two pairs that look alike (stripes and
+// ripples, dots and weave); the made-up shapes are all different blobs, so "similar"
+// is one shape next to a slightly turned copy of itself
+function demoPairs(task) {
+  return task.endsWith("crops")
+    ? { same: [2, 4], turn: 0, other: 3, far: [0, 3] }
+    : { same: [0, 0], turn: 25, other: 3, far: [1, 5] };
+}
+
+// full: step through every demo; otherwise a short reminder that can open them
+function tutorial(images, task, full) {
+  const round = task.endsWith("crops"), pairs = demoPairs(task);
+  const back = $("tut-back"), next = $("tut-next"), stage = $("tut-stage");
+  show("tutorial");
+  return new Promise((resolve) => {
+    let stop = () => {};
+    const finish = () => {
+      stop();
+      back.onclick = next.onclick = null;
+      back.blur();
+      next.blur();
+      resolve();
+    };
+    const reminder = () => {
+      stop();
+      stop = () => {};
+      $("tut-count").textContent = "";
+      $("tut-title").textContent = "Same Rules, New Pictures";
+      stage.hidden = true;
+      $("tut-text").replaceChildren(...[
+        "Drag the pictures into the circle: similar ones close together, different ones far apart. Only the distances matter.",
+        "To see a picture larger, point at it and hold Shift, or hold the right mouse button on it.",
+      ].map((s) => Object.assign(document.createElement("p"), { textContent: s })));
+      back.hidden = false;
+      back.textContent = "Show the steps again";
+      back.onclick = () => step(0);
+      next.textContent = "Start practice";
+      next.onclick = finish;
+    };
+    const step = (k) => {
+      stop();
+      const demo = DEMOS[k];
+      $("tut-count").textContent = `Step ${k + 1} of ${DEMOS.length}`;
+      $("tut-title").textContent = demo.title;
+      stage.hidden = false;
+      $("tut-text").replaceChildren(...demo.text.map((s) => Object.assign(document.createElement("p"), { textContent: s })));
+      back.hidden = k === 0;
+      back.textContent = "Back";
+      back.onclick = () => step(k - 1);
+      const last = k === DEMOS.length - 1;
+      next.textContent = last ? "Start practice" : "Next";
+      next.onclick = last ? finish : () => step(k + 1);
+      stop = playDemo(demo, images, pairs, round);
+    };
+    if (full) step(0); else reminder();
+  });
+}
+
+async function runBlock(task, before) {
   const { images } = await api.start_block(task);
+  if (before) await before(images);
   for (;;) {
     const t = await api.next_trial();
     if (!t) return;
@@ -480,7 +779,8 @@ async function run(tasks, practice, progress = {}, resumed = false) {
     if (k && progress[task] !== "started") await textScreen("break");
     await textScreen(task, tasks.length > 1 ? `Part ${k + 1} of ${tasks.length}` : "");
     if (practice && progress[`practice_${task}`] !== "done") {
-      await runBlock(`practice_${task}`);
+      // the full tutorial before the first part, a short reminder before the second
+      await runBlock(`practice_${task}`, (images) => tutorial(images, task, k === 0));
       await textScreen(`practice_done_${task}`);
     }
     await runBlock(task);
