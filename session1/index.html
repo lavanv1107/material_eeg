@@ -218,7 +218,7 @@ const TEXT = {
   welcome: {
     title: "Welcome, and Thank You for Taking Part",
     body: [
-      "You will arrange pictures on the screen by how similar they look. Drag a picture with the mouse to move it. To see a picture larger, hold the right mouse button on it, or point at it and hold the Shift key.",
+      "You will arrange pictures on the screen by how similar they look. Drag a picture with the mouse to move it. To see a picture larger, hold the Shift key and point at it with the mouse, or hold the right mouse button on it.",
       "The session has two parts. Each part starts with one short practice round with made-up pictures.",
     ],
   },
@@ -228,7 +228,7 @@ const TEXT = {
       "In this part you will see the outlines of objects, shown as dark shapes.",
       "Drag the shapes into the circle. Put shapes that look similar close together and shapes that look different far apart. Only the distances matter, not left/right or up/down. Use the whole circle.",
       "The first round shows all shapes. Later rounds show a few of them again: arrange those relative to each other.",
-      "To see a shape larger, hold the right mouse button on it, or point at it and hold Shift.",
+      "To see a shape larger, hold Shift and point at it, or hold the right mouse button on it.",
       "When every shape is inside the circle, a Continue button appears: click it to go on.",
     ],
   },
@@ -238,7 +238,7 @@ const TEXT = {
       "In this part you will see small round patches of surfaces.",
       "Drag the patches into the circle. Put patches whose surfaces look similar close together and patches that look different far apart. Only the distances matter, not left/right or up/down. Use the whole circle.",
       "The first round shows all patches. Later rounds show a few of them again: arrange those relative to each other.",
-      "To see a patch larger, hold the right mouse button on it, or point at it and hold Shift.",
+      "To see a patch larger, hold Shift and point at it, or hold the right mouse button on it.",
       "When every patch is inside the circle, a Continue button appears: click it to go on.",
     ],
   },
@@ -411,8 +411,10 @@ function arrangeTrial(sources, label, round) {
     const [px, py] = toPx(pos[k]);
     zoom.src = sources[k];
     zoom.style.width = zoom.style.height = `${size}px`;
-    zoom.style.left = `${Math.max(0, Math.min(W - size, px - size / 2))}px`;
-    zoom.style.top = `${Math.max(0, Math.min(H - size, py - size / 2))}px`;
+    // always centred on the picture, also in the outer columns (near a screen edge
+    // the edge may cut off a little of the enlarged picture)
+    zoom.style.left = `${px - size / 2}px`;
+    zoom.style.top = `${py - size / 2}px`;
     zoom.classList.add("on");
     zooms[k] += 1;
     held = { k, t0: performance.now() };
@@ -462,16 +464,29 @@ function arrangeTrial(sources, label, round) {
     img.addEventListener("pointermove", (e) => { if (hovered !== k || (e.shiftKey && !held)) over(e); });
     img.addEventListener("pointerleave", () => { if (hovered === k) hovered = null; });
   });
+  // the item under the pointer, from its last known position (not only from enter
+  // events, which some setups miss)
+  let pointerAt = null;
+  const itemAt = () => {
+    if (!pointerAt) return hovered;
+    const k = imgs.indexOf(document.elementFromPoint(...pointerAt));
+    return k >= 0 ? k : hovered;
+  };
   const onKey = (e) => {
     if (e.key !== "Shift") return;
     shiftDown = e.type === "keydown";
-    if (shiftDown && hovered !== null) shiftZoom(hovered);
+    const k = shiftDown ? itemAt() : null;
+    if (k !== null) shiftZoom(k);
     if (!shiftDown && held && held.shift) endZoom();
   };
+  // keep the page focused, so the Shift key reaches it rather than a browser panel
+  const focusPage = () => { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); window.focus(); };
+  focusPage();
   document.addEventListener("keydown", onKey);
   document.addEventListener("keyup", onKey);
 
   const onPointer = (e) => {
+    pointerAt = [e.clientX, e.clientY];
     if (held && !held.shift && !(e.buttons & 2)) endZoom();
     // a Shift release the page did not hear about
     if (held && held.shift && e.type === "pointermove" && !e.shiftKey && !shiftDown) endZoom();
@@ -614,12 +629,13 @@ const DEMOS = [
   },
   {
     title: "Look Closer When You Need To",
-    text: ["To see a picture larger, point at it and hold the Shift key, or hold the right mouse button on it. Let go to make it small again."],
-    duration: 5.6,
+    text: ["To see a picture larger, hold the Shift key and point at the picture, or hold the right mouse button on it. Let go to make it small again."],
+    duration: 5.8,
     scene(t, img) {
+      // Shift goes down first, then the cursor moves onto the picture
       const target = [0.25, 0.1], rest = [0.9, -0.85];
-      const p = t < 3.9 ? mix(rest, target, seg(t, 0.3, 1.1)) : mix(target, rest, seg(t, 4.1, 4.8));
-      const down = t > 1.5 && t < 3.6;
+      const p = t < 4.2 ? mix(rest, target, seg(t, 1.0, 1.8)) : mix(target, rest, seg(t, 4.4, 5.1));
+      const down = t > 0.4 && t < 3.9;
       return {
         items: [
           { src: img[0], p: [-0.45, 0.35] },
@@ -628,7 +644,7 @@ const DEMOS = [
         ],
         cursor: { p, down: false },
         key: { down },
-        zoom: { i: 1, s: 1 + 2 * (seg(t, 1.5, 1.8) - seg(t, 3.6, 3.9)) },
+        zoom: { i: 1, s: 1 + 2 * (seg(t, 1.8, 2.1) - seg(t, 3.9, 4.2)) },
       };
     },
   },
@@ -728,7 +744,7 @@ function tutorial(images, task, full) {
       stage.hidden = true;
       $("tut-text").replaceChildren(...[
         "Drag the pictures into the circle: similar ones close together, different ones far apart. Only the distances matter.",
-        "To see a picture larger, point at it and hold Shift, or hold the right mouse button on it.",
+        "To see a picture larger, hold Shift and point at it, or hold the right mouse button on it.",
       ].map((s) => Object.assign(document.createElement("p"), { textContent: s })));
       back.hidden = true;
       back.onclick = null;
