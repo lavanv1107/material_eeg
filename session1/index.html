@@ -47,6 +47,20 @@
   .page .part { color: var(--soft); font-size: 2.6vh; margin-bottom: 0.4em; }
   .page .part:empty { display: none; }
   #text-continue { margin-top: 2em; font-size: 2.4vh; }
+  /* a miniature of the part's first round (16:9, same geometry as the real screen) */
+  #text-preview {
+    position: relative;
+    width: min(100%, 56vh);
+    aspect-ratio: 16 / 9;
+    margin: 0 auto 1.2em; /* centred in the text column */
+    overflow: hidden;
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.08);
+  }
+  #text-preview[hidden] { display: none; }
+  #text-preview .disc { position: absolute; border-radius: 50%; background: var(--arena); }
+  #text-preview img { position: absolute; }
+  #text-preview.round img { border-radius: 50%; }
   #text-continue[hidden] { display: none; }
   .test-badge { position: fixed; top: 2vh; right: 2vh; font-size: 1.8vh; color: var(--soft); z-index: 200000; }
 
@@ -119,7 +133,7 @@
   #done { position: absolute; right: 4vh; bottom: 4vh; font-size: 2.4vh; }
   #done:disabled { visibility: hidden; } /* shown only once every item is inside */
 
-  /* tutorial: animated demos before the first practice round */
+  /* tutorial: animated demos before the first part */
   .tut { width: min(76vh, 92vw); font-size: 2.4vh; line-height: 1.5; }
   .tut h1 { font-size: 4.4vh; line-height: 1.15; font-weight: 700; margin-bottom: 0.6em; }
   .tut .part { color: var(--soft); margin-bottom: 0.3em; }
@@ -178,7 +192,7 @@
 
 <section id="text" class="screen">
   <div class="page">
-    <p class="part" id="text-part"></p><h1 id="text-title"></h1><div id="text-body"></div>
+    <p class="part" id="text-part"></p><h1 id="text-title"></h1><div id="text-preview" hidden></div><div id="text-body"></div>
     <button id="text-continue" type="button">Continue</button>
   </div>
 </section>
@@ -219,36 +233,21 @@ const TEXT = {
     title: "Welcome, and Thank You for Taking Part",
     body: [
       "You will arrange pictures on the screen by how similar they look. Drag a picture with the mouse to move it. To see a picture larger, hold the Shift key and point at it with the mouse, or hold the right mouse button on it.",
-      "The session has two parts. Each part starts with one short practice round with made-up pictures.",
+      "The session has two parts. Before the first, a few short animations show how it works.",
     ],
   },
+  // each part opens with a miniature of its first round (see partScreen)
   silhouettes: {
     title: "Outlines of Objects",
     body: [
-      "In this part you will see the outlines of objects, shown as dark shapes.",
-      "Drag the shapes into the circle. Put shapes that look similar close together and shapes that look different far apart. Only the distances matter, not left/right or up/down. Use the whole circle.",
-      "The first round shows all shapes. Later rounds show a few of them again: arrange those relative to each other.",
-      "To see a shape larger, hold Shift and point at it, or hold the right mouse button on it.",
-      "When every shape is inside the circle, a Continue button appears: click it to go on.",
+      "You will arrange the outlines of objects, shown as dark shapes. The first round shows all of them, like above. Later rounds show a few of them again: arrange those relative to each other.",
     ],
   },
   crops: {
     title: "Patches of Surfaces",
     body: [
-      "In this part you will see small round patches of surfaces.",
-      "Drag the patches into the circle. Put patches whose surfaces look similar close together and patches that look different far apart. Only the distances matter, not left/right or up/down. Use the whole circle.",
-      "The first round shows all patches. Later rounds show a few of them again: arrange those relative to each other.",
-      "To see a patch larger, hold Shift and point at it, or hold the right mouse button on it.",
-      "When every patch is inside the circle, a Continue button appears: click it to go on.",
+      "You will arrange small round patches of surfaces. The first round shows all of them, like above. Later rounds show a few of them again: arrange those relative to each other.",
     ],
-  },
-  practice_done_silhouettes: {
-    title: "Practice Done",
-    body: ["Now the real rounds begin, with the outlines of objects. The first round shows all of them."],
-  },
-  practice_done_crops: {
-    title: "Practice Done",
-    body: ["Now the real rounds begin, with the surface patches. The first round shows all of them."],
   },
   break: {
     title: "Well Done, That Part Is Finished",
@@ -292,11 +291,13 @@ function show(id) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("on", s.id === id));
 }
 
-function textScreen(key, part = "", action = "Continue") {
+// preview: {images, round} to show a miniature of a round above the text
+function textScreen(key, part = "", action = "Continue", preview = null, extra = []) {
   const t = TEXT[key];
   $("text-part").textContent = part;
   $("text-title").textContent = t.title;
-  $("text-body").replaceChildren(...t.body.map((s) => Object.assign(document.createElement("p"), { textContent: s })));
+  drawPreview(preview);
+  $("text-body").replaceChildren(...[...t.body, ...extra].map((s) => Object.assign(document.createElement("p"), { textContent: s })));
   const button = $("text-continue");
   button.textContent = action || "";
   button.hidden = !action; // no button: a screen that ends the session
@@ -317,8 +318,7 @@ const ROWS = 10;
 // the start columns stay between these heights (item edges, height units), clear of
 // the round counter at the top left and the Continue button at the bottom right
 const SLOTS_TOP = 0.37, SLOTS_BOTTOM = -0.38;
-function startSlots(n) {
-  const half = innerWidth / innerHeight / 2;
+function startSlots(n, half = innerWidth / innerHeight / 2) {
   // at least one column; on narrow screens (4:3, 5:4) items in a column may overlap
   const maxCols = Math.max(1, Math.floor((half - ITEM / 2 - (ARENA + ITEM)) / ITEM_GAP) + 1);
   const signs = Math.random() < 0.5 ? [-1, 1] : [1, -1];
@@ -535,8 +535,8 @@ function arrangeTrial(sources, label, round) {
   });
 }
 
-// ---- tutorial: animated demos of the task, shown before the first practice round ----
-// Drawn live with the practice pictures of the part (made-up shapes or textures), in
+// ---- tutorial: animated demos of the task, shown before the first part ----
+// Drawn live with made-up pictures of the part's kind (shapes or textures), in
 // stage units: the circle has radius 1, x to the right, y up. Each demo is a function
 // of time that returns what to draw; the stage loops it.
 
@@ -714,7 +714,7 @@ function playDemo(demo, images, pairs, round) {
   return () => cancelAnimationFrame(raf);
 }
 
-// which practice pictures to pair: textures have two pairs that look alike (stripes and
+// which made-up pictures to pair: textures have two pairs that look alike (stripes and
 // ripples, dots and weave); the made-up shapes are all different blobs, so "similar"
 // is one shape next to a slightly turned copy of itself
 function demoPairs(task) {
@@ -723,8 +723,8 @@ function demoPairs(task) {
     : { same: [0, 0], turn: 25, other: 3, far: [1, 5] };
 }
 
-// full: step through every demo; otherwise a short reminder
-function tutorial(images, task, full) {
+// steps through every demo; the last button starts the first round
+function tutorial(images, task) {
   const round = task.endsWith("crops"), pairs = demoPairs(task);
   const back = $("tut-back"), next = $("tut-next"), stage = $("tut-stage");
   show("tutorial");
@@ -737,20 +737,6 @@ function tutorial(images, task, full) {
       next.blur();
       resolve();
     };
-    const reminder = () => {
-      stop();
-      stop = () => {};
-      $("tut-title").textContent = "Same Rules, New Pictures";
-      stage.hidden = true;
-      $("tut-text").replaceChildren(...[
-        "Drag the pictures into the circle: similar ones close together, different ones far apart. Only the distances matter.",
-        "To see a picture larger, hold Shift and point at it, or hold the right mouse button on it.",
-      ].map((s) => Object.assign(document.createElement("p"), { textContent: s })));
-      back.hidden = true;
-      back.onclick = null;
-      next.textContent = "Start Practice";
-      next.onclick = finish;
-    };
     const step = (k) => {
       stop();
       const demo = DEMOS[k];
@@ -761,12 +747,39 @@ function tutorial(images, task, full) {
       back.textContent = "Back";
       back.onclick = () => step(k - 1);
       const last = k === DEMOS.length - 1;
-      next.textContent = last ? "Start Practice" : "Next";
+      next.textContent = last ? "Start" : "Next";
       next.onclick = last ? finish : () => step(k + 1);
       stop = playDemo(demo, images, pairs, round);
     };
-    if (full) step(0); else reminder();
+    step(0);
   });
+}
+
+// a still miniature of a round's start: the circle and the pictures in their columns,
+// laid out like on a 16:9 screen (positions in % of the box, from height units)
+function drawPreview(preview) {
+  const box = $("text-preview");
+  box.hidden = !preview;
+  if (!preview) return box.replaceChildren();
+  box.classList.toggle("round", preview.round);
+  const ratio = 16 / 9, toX = (x) => 50 + (x / ratio) * 100, toY = (y) => 50 - y * 100;
+  const disc = document.createElement("div");
+  disc.className = "disc";
+  Object.assign(disc.style, {
+    left: `${toX(-ARENA)}%`, top: `${toY(ARENA)}%`, width: `${((2 * ARENA) / ratio) * 100}%`, height: `${2 * ARENA * 100}%`,
+  });
+  const slots = shuffle(startSlots(preview.images.length, ratio / 2));
+  const imgs = preview.images.map((src, k) => {
+    const img = new Image();
+    img.src = src;
+    img.alt = "";
+    const [x, y] = slots[k];
+    Object.assign(img.style, {
+      left: `${toX(x - ITEM / 2)}%`, top: `${toY(y + ITEM / 2)}%`, width: `${(ITEM / ratio) * 100}%`, height: `${ITEM * 100}%`,
+    });
+    return img;
+  });
+  box.replaceChildren(disc, ...imgs);
 }
 
 async function runBlock(task, before) {
@@ -775,28 +788,25 @@ async function runBlock(task, before) {
   for (;;) {
     const t = await api.next_trial();
     if (!t) return;
-    const label = task.startsWith("practice") ? "Practice" : `Round ${t.trial} of ${t.total}`;
-    const res = await arrangeTrial(t.items.map((i) => images[i]), label, task.endsWith("crops"));
+    const res = await arrangeTrial(t.items.map((i) => images[i]), `Round ${t.trial} of ${t.total}`, task === "crops");
     await api.save_trial(res.positions, res.seconds, res.zooms, res.zoomSeconds);
   }
 }
 
-// each part: its instructions, one practice round with made-up pictures (4 items),
-// a short "practice done" screen, then the real rounds
-// online, progress says which blocks are done, so a returning participant skips them;
-// the desktop app always starts from the beginning
-async function run(tasks, practice, progress = {}, resumed = false) {
+// each part: a screen with a miniature of its first round, then its rounds; before the
+// first part, the tutorial animations. Online, progress says which parts are done or
+// started, so a returning participant goes on where they were; the desktop app always
+// starts from the beginning
+async function run(tasks, progress = {}, resumed = false) {
   await textScreen(resumed ? "welcome_back" : "welcome");
   if (ONLINE) document.documentElement.requestFullscreen?.().catch(() => {});
   for (const [k, task] of tasks.entries()) {
     if (progress[task] === "done") continue;
     if (k && progress[task] !== "started") await textScreen("break");
-    await textScreen(task, tasks.length > 1 ? `Part ${k + 1} of ${tasks.length}` : "");
-    if (practice && progress[`practice_${task}`] !== "done") {
-      // the full tutorial before the first part, a short reminder before the second
-      await runBlock(`practice_${task}`, (images) => tutorial(images, task, k === 0));
-      await textScreen(`practice_done_${task}`);
-    }
+    const preview = { images: await api.preview_images(task), round: task === "crops" };
+    await textScreen(task, tasks.length > 1 ? `Part ${k + 1} of ${tasks.length}` : "", "Continue", preview);
+    drawPreview(null);
+    if (k === 0 && progress[task] !== "started") await tutorial(await api.preview_images(`tutorial_${task}`), task);
     await runBlock(task);
   }
   if (!ONLINE) {
@@ -820,7 +830,7 @@ $("setup-form").addEventListener("submit", async (e) => {
     return;
   }
   document.activeElement.blur();
-  run(res.tasks, res.practice).catch((err) => {
+  run(res.tasks).catch((err) => {
     $("setup-error").textContent = String(err);
     show("setup");
   });
@@ -848,7 +858,7 @@ async function startOnline() {
   if (res.test) document.body.insertAdjacentHTML("beforeend", '<p class="test-badge">Test Mode: Nothing Is Sent</p>');
   if (res.finished) return textScreen("already_done", "", null);
   leaving = true;
-  await run(res.tasks, res.practice, res.progress, res.resumed);
+  await run(res.tasks, res.progress, res.resumed);
 }
 if (ONLINE) {
   show("text");

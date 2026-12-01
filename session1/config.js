@@ -7,5 +7,4 @@ window.CONFIG = {
   driveURL: "https://script.google.com/macros/s/AKfycbxCr2mN2rvJfvgrKSv16ZazdOUZR7zHMizolq_H-ldPvLaZ5FV8CrL-6ycF4YMXUKqT/exec",
   experimentID: "",
   taskMinutes: 30, // no new round starts after this, per part
-  practiceItems: 4, // items in the one practice round before each part
 };

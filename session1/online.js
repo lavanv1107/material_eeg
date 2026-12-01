@@ -8,8 +8,8 @@
 
 const DATAPIPE = "https://pipe.jspsych.org/api/data/";
 const FOLDERS = {
-  practice_silhouettes: "practice",
-  practice_crops: "practice_textures",
+  tutorial_silhouettes: "practice", // made-up pictures for the tutorial animations
+  tutorial_crops: "practice_textures",
   silhouettes: "silhouettes",
   crops: "crops",
 };
@@ -126,7 +126,6 @@ class OnlineSession {
     }
     return {
       tasks: this.state.tasks,
-      practice: true,
       progress,
       resumed: this.state.loads > 1,
       finished: this.state.finished,
@@ -135,9 +134,6 @@ class OnlineSession {
   }
 
   schedule(task, n) {
-    if (task.startsWith("practice")) {
-      return [[0, shuffled([...Array(n).keys()]).slice(0, window.CONFIG.practiceItems).sort((a, b) => a - b)]];
-    }
     const index = Object.fromEntries(this.manifest[FOLDERS[task]].map((name, i) => [name, i]));
     const rounds = [[0, [...Array(n).keys()]]];
     for (const sweep of shuffled(Object.keys(this.design))) {
@@ -146,6 +142,10 @@ class OnlineSession {
       }
     }
     return rounds;
+  }
+
+  async preview_images(task) {
+    return this.manifest[FOLDERS[task]].map((name) => `stimuli/${FOLDERS[task]}/${name}`);
   }
 
   async start_block(task) {
