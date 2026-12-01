@@ -106,6 +106,8 @@ class OnlineSession {
     if (SESSION.requires && !store.get(`${SESSION.requires}-${participant}`)?.finished) return { locked: true };
     [this.manifest, this.design] = await Promise.all([this.load("stimuli/manifest.json"), this.load("design.json")]);
     const saved = store.get(`${SESSION.key}-${participant}`);
+    // marked done from the home page (&done=1, done in the lab): nothing to run or send
+    if (saved?.external) return { finished: true, test: this.test };
     if (saved && saved.version === 1) {
       this.state = saved;
     } else {

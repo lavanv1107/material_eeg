@@ -64,21 +64,6 @@
   #text-continue[hidden] { display: none; }
   .test-badge { position: fixed; top: 2vh; right: 2vh; font-size: 1.8vh; color: var(--soft); z-index: 200000; }
 
-  /* setup (experimenter) */
-  form.page label { display: block; margin-top: 1.2em; color: var(--soft); font-size: 2.2vh; }
-  form.page input, form.page select {
-    display: block;
-    width: 100%;
-    margin-top: 0.3em;
-    font: inherit;
-    color: var(--black);
-    background: var(--white);
-    border: 0;
-    border-radius: 6px;
-    padding: 0.4em 0.6em;
-  }
-  form.page .error { min-height: 1.5em; margin-top: 0.8em; color: var(--white); font-weight: 700; }
-  form.page button { margin-top: 0.6em; }
 
   /* trial */
   #trial { cursor: default; }
@@ -199,21 +184,6 @@
 </head>
 <body>
 
-<section id="setup" class="screen on">
-<form id="setup-form" class="page" autocomplete="off">
-  <h1>Session 1</h1>
-  <label>Participant Number<input id="participant" inputmode="numeric" autofocus></label>
-  <label>Task Order
-    <select id="order">
-      <option value="auto">By Participant Number (Odd: Silhouettes First)</option>
-      <option value="silhouettes">Silhouettes First</option>
-      <option value="crops">Crops First</option>
-    </select>
-  </label>
-  <p class="error" id="setup-error"></p>
-  <button type="submit">Start</button>
-</form>
-</section>
 
 <section id="text" class="screen">
   <div class="page">
@@ -314,11 +284,7 @@ const TEXT = {
   // online only
   end_online: {
     title: "All Done, Thank You!",
-    body: ["Your answers have been saved. You can close this tab now."],
-  },
-  welcome_back: {
-    title: "Welcome Back",
-    body: ["You can go on from where you stopped. The round you were on when you left starts again."],
+    body: ["Your answers have been saved."],
   },
   locked: {
     title: "Please Finish Session 1 First",
@@ -899,10 +865,10 @@ async function runBlock(task, before) {
 
 // each part: a screen with a miniature of its first round, then its rounds; before the
 // first part, the tutorial animations. Online, progress says which parts are done or
-// started, so a returning participant goes on where they were; the desktop app always
-// starts from the beginning
+// started, so a participant who comes back (through the home page) goes straight on
+// with the part they were in; the desktop app always starts from the beginning
 async function run(tasks, progress = {}, resumed = false) {
-  await textScreen(resumed ? "welcome_back" : SESSION.number === 2 ? "welcome2" : "welcome");
+  if (!resumed) await textScreen(SESSION.number === 2 ? "welcome2" : "welcome");
   if (ONLINE) document.documentElement.requestFullscreen?.().catch(() => {});
   for (const [k, task] of tasks.entries()) {
     if (progress[task] === "done") continue;
@@ -928,56 +894,64 @@ async function run(tasks, progress = {}, resumed = false) {
   while ((await api.finish()).unsent > 0) await textScreen("unsent", "", "Try Again");
   leaving = false;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  textScreen("end_online", "", null);
+  await textScreen("end_online", "", "Back to Home");
+  goHome();
 }
-
-$("setup-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (!api) return;
-  const res = await api.setup($("participant").value, $("order").value);
-  if (res.error) {
-    $("setup-error").textContent = res.error;
-    return;
-  }
-  document.activeElement.blur();
-  run(res.tasks).catch((err) => {
-    $("setup-error").textContent = String(err);
-    show("setup");
-  });
-});
 
 // right-click is the zoom, never the browser menu
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
-if (!ONLINE) {
-  window.addEventListener("pywebviewready", () => { api = window.pywebview.api; });
+function showError(err) {
+  console.error(err);
+  TEXT.error = { title: "Something Went Wrong", body: [`Please contact the researcher and mention this message: ${err.message || err}`] };
+  textScreen("error", "", null);
 }
 
-// online: participant number from the link (?id=17), no setup screen
+// desktop: the participant number comes from the command line (session_1.py --id 17)
+if (!ONLINE) {
+  window.addEventListener("pywebviewready", async () => {
+    api = window.pywebview.api;
+    try {
+      const res = await api.setup();
+      await run(res.tasks);
+    } catch (err) {
+      showError(err);
+    }
+  });
+}
+
+// online: participant number from the link (?id=17). A session is only entered from
+// the home page (its links add from=home, which is removed from the address straight
+// away), so a reloaded or reopened session tab goes back to the home page, where the
+// participant clicks Continue
 let leaving = false; // ask before closing the tab mid-session
 window.addEventListener("beforeunload", (e) => {
   if (leaving) e.preventDefault();
 });
+const params = new URLSearchParams(location.search);
+function goHome() {
+  leaving = false;
+  location.replace(`../?id=${params.get("id") || ""}${params.get("test") === "1" ? "&test=1" : ""}`);
+}
 async function startOnline() {
-  const id = new URLSearchParams(location.search).get("id");
+  const id = params.get("id");
   const fine = matchMedia("(any-pointer: fine)").matches;
   if (!id || !/^\d+$/.test(id)) return textScreen("missing_id", "", null);
+  if (params.get("from") !== "home") return goHome();
+  params.delete("from");
+  history.replaceState(null, "", `${location.pathname}?${params}`);
   if (!fine || innerWidth < 1000 || innerHeight < 600) return textScreen("device", "", null);
   api = new OnlineSession();
   const res = await api.setup(id);
-  if (res.locked) return textScreen("locked", "", null);
+  if (res.locked) return textScreen("locked", "", "Back to Home").then(goHome);
   if (res.test) document.body.insertAdjacentHTML("beforeend", '<p class="test-badge">Test Mode: Nothing Is Sent</p>');
-  if (res.finished) return textScreen("already_done", "", null);
+  if (res.finished) return textScreen("already_done", "", "Back to Home").then(goHome);
   leaving = true;
   await run(res.tasks, res.progress, res.resumed);
 }
 if (ONLINE) {
   show("text");
-  startOnline().catch((err) => {
-    console.error(err);
-    TEXT.error = { title: "Something Went Wrong", body: [`Please contact the researcher and mention this message: ${err.message || err}`] };
-    textScreen("error", "", null);
-  });
+  startOnline().catch(showError);
 }
 </script>
 </body>

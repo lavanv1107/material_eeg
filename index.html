@@ -66,6 +66,8 @@
 // this browser (session1-17 in localStorage): Start, Continue, or Done once finished
 // (then it cannot be opened again). A session with `after` opens only once that one is
 // done; set open: false to close a session for everyone.
+// A link with &done=1 marks session 1 as done in this browser (for participants who did
+// it in the lab), so session 2 opens; &done=1,2 would mark both.
 const SESSIONS = [
   { key: "session1", folder: "session1/", title: "Session 1", open: true },
   { key: "session2", folder: "session2/", title: "Session 2", open: true, after: "session1", afterTitle: "Session 1" },
@@ -79,6 +81,15 @@ const el = (tag, props = {}, ...kids) => {
   e.append(...kids);
   return e;
 };
+
+// sessions done elsewhere (&done=1): recorded once, so later visits need no &done
+for (const n of (new URLSearchParams(location.search).get("done") || "").split(",").filter((x) => /^\d+$/.test(x))) {
+  try {
+    const key = `session${n}-${id}`;
+    const state = JSON.parse(localStorage.getItem(key));
+    if (!state || !state.finished) localStorage.setItem(key, JSON.stringify({ version: 1, participant: id, finished: true, external: true }));
+  } catch { /* no storage: the session stays as it was */ }
+}
 
 function progress(key) {
   try {
@@ -106,7 +117,7 @@ if (!id || !/^\d+$/.test(id)) {
     const state = !s.open || waiting ? "closed" : progress(s.key);
     const button = state === "closed" ? el("span", { className: "button", textContent: waiting ? `After ${s.afterTitle}` : "Not Open Yet" })
       : state === "finished" ? el("span", { className: "button", textContent: "Done" })
-      : el("a", { className: "button", href: `${s.folder}?id=${id}${test ? "&test=1" : ""}`, textContent: state === "started" ? "Continue" : "Start" });
+      : el("a", { className: "button", href: `${s.folder}?id=${id}&from=home${test ? "&test=1" : ""}`, textContent: state === "started" ? "Continue" : "Start" });
     list.append(el("li", { className: `session${state === "closed" || state === "finished" ? " closed" : ""}` },
       el("div", { className: "info" }, el("h2", { textContent: s.title })),
       button));
