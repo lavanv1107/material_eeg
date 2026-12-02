@@ -64,7 +64,7 @@
   /* miniature of a rating screen (cq units: % of the preview box, so it scales with it) */
   #text-preview { container-type: size; }
   #text-preview .rp-img { left: 19.6%; top: 22%; width: 24.7%; height: 44%; object-fit: contain; border-radius: 1cqh; }
-  #text-preview .rp-label { position: absolute; left: 19.6%; top: 67.5%; font-size: 2.2cqh; color: var(--soft); }
+  #text-preview .rp-label { position: absolute; left: 19.6%; top: 67.5%; font-size: 2.8cqh; font-weight: 700; }
   #text-preview .rp-name { position: absolute; left: 19.6%; top: 72%; width: 24.7%; height: 5cqh; border-radius: 1cqh; background: var(--white); }
   #text-preview .rp-scales { position: absolute; left: 48.9%; width: 31.5%; top: 50%; transform: translateY(-50%); display: grid; gap: 3.2cqh; }
   #text-preview .rp-scale b { display: block; font-size: 2.8cqh; line-height: 1.2; margin-bottom: 0.6cqh; }
@@ -145,10 +145,10 @@
   .rate-layout { display: flex; align-items: center; gap: 8vh; }
   #rate-image { width: 44vh; height: 44vh; object-fit: contain; border-radius: 1vh; } /* the original photo, white background */
   .rate-left { display: grid; gap: 1.2vh; }
-  .rate-left label { color: var(--soft); font-size: 2.2vh; }
+  .rate-left label { font-size: 2.8vh; font-weight: 700; margin-top: 0.6vh; } /* like the scale titles */
   .rate-left [hidden] { display: none; }
   #rate-name {
-    width: 44vh; font: inherit; font-size: 2.4vh; color: var(--black); background: var(--white);
+    width: 44vh; font: inherit; font-size: 2.2vh; color: var(--black); background: var(--white); /* like the scale end labels */
     border: 0; border-radius: 1vh; padding: 0.5em 0.7em; margin-top: -0.6vh;
   }
   #rate-name:focus, #rate-name:focus-visible { outline: none; } /* the blinking cursor shows it is active */
@@ -986,13 +986,11 @@ async function run(tasks, progress = {}) {
       const photos = await api.preview_images(task);
       const askName = await api.ratings_ask_name();
       await textScreen(askName ? task : "ratings_unnamed", part, "Continue", { rating: photos[Math.floor(Math.random() * photos.length)], askName });
-      drawPreview(null);
       await runRatings(task, askName);
       continue;
     }
     const preview = { images: await api.preview_images(task), round: task === "crops" };
     await textScreen(task, part, "Continue", preview);
-    drawPreview(null);
     if (SESSION.tutorial && k === 0 && progress[task] !== "started") await tutorial(await api.preview_images(`tutorial_${task}`), task);
     await runBlock(task);
   }
