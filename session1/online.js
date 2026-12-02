@@ -160,10 +160,18 @@ class OnlineSession {
     return this.manifest[FOLDERS[task]].map((name) => `stimuli/${FOLDERS[task]}/${name}`);
   }
 
+  // whether the ratings ask for the object's name: yes, unless this participant began
+  // the ratings before the name box was added (their file then keeps its old columns)
+  async ratings_ask_name() {
+    const b = this.state.blocks.ratings;
+    return !b || !!b.askName;
+  }
+
   async start_block(task) {
     const names = this.manifest[FOLDERS[task]];
     if (!this.state.blocks[task]) {
       this.state.blocks[task] = { rounds: this.schedule(task, names.length), trial: 0, used: 0, done: false };
+      if (task === "ratings") this.state.blocks[task].askName = true;
       this.save();
     }
     this.block = { task, names, segmentStart: performance.now() };
@@ -212,13 +220,15 @@ class OnlineSession {
   }
 
   // one object's ratings: values 1..5 in SCALES order; changed = how many scales were
-  // moved away from the middle start at some point (0 means the object was skipped)
-  async save_ratings(values, changed, seconds) {
+  // moved away from the middle start at some point (0 means none was moved); name =
+  // what the participant typed the object is
+  async save_ratings(values, changed, seconds, name = "") {
     const b = this.state.blocks[this.block.task];
     const [i] = this.current.items;
     const trial = b.trial + 1;
-    const columns = ["participant", "order", "task", "trial", "image", ...SCALES.map((s) => s.name), "n_changed", "seconds", "time"];
-    const row = csvLine([this.state.participant, this.state.order, "ratings", trial, this.block.names[i], ...values, changed, seconds.toFixed(2), isoNow()]);
+    const named = !!b.askName; // ratings begun before the name box keep their old columns
+    const columns = ["participant", "order", "task", "trial", "image", ...(named ? ["name"] : []), ...SCALES.map((s) => s.name), "n_changed", "seconds", "time"];
+    const row = csvLine([this.state.participant, this.state.order, "ratings", trial, this.block.names[i], ...(named ? [name.replace(/\s+/g, " ")] : []), ...values, changed, seconds.toFixed(2), isoNow()]);
     this.queue(`ratings_trial-${pad(trial, 3)}`, columns, [row]);
     return true;
   }

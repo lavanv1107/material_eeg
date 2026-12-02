@@ -63,7 +63,9 @@
   #text-preview.round img { border-radius: 50%; }
   /* miniature of a rating screen (cq units: % of the preview box, so it scales with it) */
   #text-preview { container-type: size; }
-  #text-preview .rp-img { left: 19.6%; top: 28%; width: 24.7%; height: 44%; object-fit: contain; border-radius: 1cqh; }
+  #text-preview .rp-img { left: 19.6%; top: 22%; width: 24.7%; height: 44%; object-fit: contain; border-radius: 1cqh; }
+  #text-preview .rp-label { position: absolute; left: 19.6%; top: 67.5%; font-size: 2.2cqh; color: var(--soft); }
+  #text-preview .rp-name { position: absolute; left: 19.6%; top: 72%; width: 24.7%; height: 5cqh; border-radius: 1cqh; background: var(--white); }
   #text-preview .rp-scales { position: absolute; left: 48.9%; width: 31.5%; top: 50%; transform: translateY(-50%); display: grid; gap: 3.2cqh; }
   #text-preview .rp-scale b { display: block; font-size: 2.8cqh; line-height: 1.2; margin-bottom: 0.6cqh; }
   #text-preview .rp-track { position: relative; height: 0.6cqh; border-radius: 0.3cqh; background: rgba(255, 255, 255, 0.45); margin: 1.1cqh 0; }
@@ -142,6 +144,15 @@
   /* rating screen (session 2): the object on the left, five 5-point scales on the right */
   .rate-layout { display: flex; align-items: center; gap: 8vh; }
   #rate-image { width: 44vh; height: 44vh; object-fit: contain; border-radius: 1vh; } /* the original photo, white background */
+  .rate-left { display: grid; gap: 1.2vh; }
+  .rate-left label { color: var(--soft); font-size: 2.2vh; }
+  .rate-left [hidden] { display: none; }
+  #rate-name {
+    width: 44vh; font: inherit; font-size: 2.4vh; color: var(--black); background: var(--white);
+    border: 0; border-radius: 1vh; padding: 0.5em 0.7em; margin-top: -0.6vh;
+  }
+  #rate-name:focus, #rate-name:focus-visible { outline: none; } /* the blinking cursor shows it is active */
+  #rate-done:disabled { visibility: hidden; } /* shown once the object is named */
   .scales { width: 56vh; display: grid; gap: 3.2vh; }
   .scale h2 { font-size: 2.8vh; font-weight: 700; margin-bottom: 0.6vh; display: flex; align-items: center; gap: 1vh; }
   /* (i) next to a scale's title: hover or focus shows what the property means */
@@ -243,7 +254,11 @@
 <section id="rate" class="screen">
   <p class="status" id="rate-count"></p>
   <div class="rate-layout">
-    <img id="rate-image" alt="" draggable="false">
+    <div class="rate-left">
+      <img id="rate-image" alt="" draggable="false">
+      <label for="rate-name">What Is This Object?</label>
+      <input id="rate-name" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Type Its Name">
+    </div>
     <div class="scales" id="scales"></div>
   </div>
   <button id="rate-done" type="button">Continue</button>
@@ -284,6 +299,12 @@ const TEXT = {
     ],
   },
   ratings: {
+    title: "Rate Each Object",
+    body: [
+      "You will see the objects one at a time, like above. For each one, type what you think the object is, move the five sliders to describe it, then click Continue.",
+    ],
+  },
+  ratings_unnamed: { // for participants whose ratings began before the name box
     title: "Rate Each Object",
     body: [
       "You will see the objects one at a time, like above. For each one, move the five sliders to describe it, then click Continue.",
@@ -846,7 +867,9 @@ function drawPreview(preview) {
       high.textContent = s.high;
       scales.append(row);
     }
-    return box.replaceChildren(img, scales);
+    const label = Object.assign(document.createElement("span"), { className: "rp-label", textContent: "What Is This Object?" });
+    const field = Object.assign(document.createElement("span"), { className: "rp-name" });
+    return preview.askName === false ? box.replaceChildren(img, scales) : box.replaceChildren(img, label, field, scales);
   }
   box.classList.toggle("round", preview.round);
   const ratio = 16 / 9, toX = (x) => 50 + (x / ratio) * 100, toY = (y) => 50 - y * 100;
@@ -872,7 +895,7 @@ function drawPreview(preview) {
 // ---- ratings (session 2): one object at a time, five 5-point scales starting in the middle ----
 // the (i) icon: a circle with a dot and a stem, drawn in the text colour
 const INFO_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="7.5" r="1.4" fill="currentColor"/><path d="M12 11v6.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
-function rateTrial(src, label) {
+function rateTrial(src, label, askName = true) {
   $("rate-count").textContent = label;
   $("rate-image").src = src;
   const changed = new Set();
@@ -900,29 +923,40 @@ function rateTrial(src, label) {
     return [box, input];
   });
   $("scales").replaceChildren(...inputs.map(([box]) => box));
+  // the object's name: required, Continue shows once something is typed (not asked of
+  // participants whose ratings began before the name box was added)
+  const name = $("rate-name");
+  name.value = askName ? "" : "-";
+  name.hidden = name.labels[0].hidden = !askName;
+  const done = $("rate-done");
+  done.disabled = askName;
+  name.oninput = () => { done.disabled = !name.value.trim(); };
   show("rate");
+  if (askName) name.focus();
   const t0 = performance.now();
   return new Promise((resolve) => {
     const done = $("rate-done");
-    const finish = (values, n) => {
+    const finish = (values, n, typed) => {
       done.onclick = null;
+      name.oninput = null;
       skipRound = null;
       done.blur();
-      resolve({ values, changed: n, seconds: (performance.now() - t0) / 1000 });
+      name.blur();
+      resolve({ values, changed: n, name: typed, seconds: (performance.now() - t0) / 1000 });
     };
-    done.onclick = () => finish(inputs.map(([, input]) => Number(input.value)), changed.size);
-    skipRound = () => finish(randomRatings(), SCALES.length);
+    done.onclick = () => { if (name.value.trim()) finish(inputs.map(([, input]) => Number(input.value)), changed.size, name.value.trim()); };
+    skipRound = () => finish(randomRatings(), SCALES.length, "skipped (test)");
   });
 }
 
-async function runRatings(task) {
+async function runRatings(task, askName) {
   const { images } = await api.start_block(task);
   for (;;) {
     const t = await api.next_trial();
     if (!t) return (skipPart = false);
-    const res = skipPart ? { values: randomRatings(), changed: SCALES.length, seconds: 0 }
-      : await rateTrial(images[t.items[0]], `${t.trial} of ${t.total}`);
-    await api.save_ratings(res.values, res.changed, res.seconds);
+    const res = skipPart ? { values: randomRatings(), changed: SCALES.length, name: "skipped (test)", seconds: 0 }
+      : await rateTrial(images[t.items[0]], `${t.trial} of ${t.total}`, askName);
+    await api.save_ratings(res.values, res.changed, res.seconds, res.name);
   }
 }
 
@@ -950,9 +984,10 @@ async function run(tasks, progress = {}) {
     const part = tasks.length > 1 ? `Part ${k + 1} of ${tasks.length}` : "";
     if (task === "ratings") {
       const photos = await api.preview_images(task);
-      await textScreen(task, part, "Continue", { rating: photos[Math.floor(Math.random() * photos.length)] });
+      const askName = await api.ratings_ask_name();
+      await textScreen(askName ? task : "ratings_unnamed", part, "Continue", { rating: photos[Math.floor(Math.random() * photos.length)], askName });
       drawPreview(null);
-      await runRatings(task);
+      await runRatings(task, askName);
       continue;
     }
     const preview = { images: await api.preview_images(task), round: task === "crops" };
